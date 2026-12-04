@@ -1,0 +1,287 @@
+# يبني تطبيق «محفظتي» لأندرويد (APK) تلقائيًا عند كل تعديل، وللآيفون (IPA) عند الطلب، وينشر الملفات في صفحة Releases.
+# للتشغيل اليدوي: Actions ← Build Mahfazti ← Run workflow، ثم اختر android أو ios أو both.
+
+name: Build Mahfazti
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Platform to build'
+        type: choice
+        default: android
+        options:
+          - android
+          - ios
+          - both
+  push:
+    branches: [main, master]
+    paths:
+      - 'main.dart'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mahfazti-build
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  FONT_URL: https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexsansarabic
+  PUBSPEC: |
+    name: mahfazti
+    description: "Mahfazti - expense tracker"
+    publish_to: 'none'
+    version: 1.0.0+1
+
+    environment:
+      sdk: ">=3.5.0 <4.0.0"
+
+    dependencies:
+      flutter:
+        sdk: flutter
+      flutter_localizations:
+        sdk: flutter
+      shared_preferences: ^2.3.2
+
+    flutter:
+      uses-material-design: true
+      fonts:
+        - family: IBMPlexSansArabic
+          fonts:
+            - asset: assets/fonts/IBMPlexSansArabic-Regular.ttf
+              weight: 400
+            - asset: assets/fonts/IBMPlexSansArabic-Medium.ttf
+              weight: 500
+            - asset: assets/fonts/IBMPlexSansArabic-SemiBold.ttf
+              weight: 600
+            - asset: assets/fonts/IBMPlexSansArabic-Bold.ttf
+              weight: 700
+
+jobs:
+  android:
+    name: Android (APK)
+    if: ${{ inputs.platform != 'ios' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Check main.dart
+        run: |
+          if [ ! -f main.dart ]; then
+            echo "::error::main.dart not found in the repository root. Upload it first."
+            exit 1
+          fi
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Prepare project
+        run: |
+          flutter --version
+          flutter create --org com.mahfazti --project-name mahfazti --platforms=android app
+          cp main.dart app/lib/main.dart
+          rm -rf app/test app/analysis_options.yaml
+          printf '%s\n' "$PUBSPEC" > app/pubspec.yaml
+          mkdir -p app/assets/fonts
+          for w in Regular Medium SemiBold Bold; do
+            curl -fsSL --retry 3 -o "app/assets/fonts/IBMPlexSansArabic-$w.ttf" "$FONT_URL/IBMPlexSansArabic-$w.ttf"
+          done
+          curl -fsSL --retry 3 -o app/assets/fonts/OFL.txt "$FONT_URL/OFL.txt"
+
+      - name: App name
+        run: |
+          manifest=app/android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:label="[^"]*"/android:label="محفظتي"/' "$manifest"
+          grep -q 'android:label="محفظتي"' "$manifest"
+
+      # Every build must be signed with the same key, otherwise Android refuses
+      # to install an update over the old app. The key is created once and kept
+      # in a private draft release named android-signing-key.
+      - name: Signing key (same key for every build)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ks_dir="$HOME/.android"
+          ks="$ks_dir/debug.keystore"
+          mkdir -p "$ks_dir"
+          echo "ANDROID_USER_HOME=$ks_dir" >> "$GITHUB_ENV"
+
+          rel_id=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == "android-signing-key") | .id' | sed -n 1p)
+          asset_id=""
+          if [ -n "$rel_id" ]; then
+            asset_id=$(gh api "repos/$GH_REPO/releases/$rel_id/assets" \
+              --jq '.[] | select(.name == "debug.keystore") | .id' | sed -n 1p)
+          fi
+
+          if [ -n "$asset_id" ]; then
+            gh api -H "Accept: application/octet-stream" \
+              "repos/$GH_REPO/releases/assets/$asset_id" > "$ks"
+            echo "Using the saved signing key."
+          else
+            if [ -n "$rel_id" ]; then
+              gh api -X DELETE "repos/$GH_REPO/releases/$rel_id"
+            fi
+            keytool -genkeypair -noprompt -keystore "$ks" -storetype PKCS12 \
+              -storepass android -keypass android -alias AndroidDebugKey \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Mahfazti, O=Mahfazti, C=EG"
+            gh release create android-signing-key "$ks" --draft \
+              --title "مفتاح توقيع أندرويد (لا تحذفه ولا تنشره)" \
+              --notes "هذه المسودة تحفظ مفتاح التوقيع الذي تُوقَّع به كل نسخ أندرويد من محفظتي، حتى يُثبَّت كل تحديث فوق النسخة السابقة دون أن تُمسح البيانات. المسودات لا يراها أحد غير صاحب المستودع."
+            echo "Created a new signing key and saved it in a private draft release."
+          fi
+          keytool -list -keystore "$ks" -storepass android -alias AndroidDebugKey > /dev/null
+
+      - name: Build APK
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --release \
+            --build-name="1.0.$GITHUB_RUN_NUMBER" --build-number="$GITHUB_RUN_NUMBER"
+          cp build/app/outputs/flutter-apk/app-release.apk Mahfazti.apk
+          ls -lh Mahfazti.apk
+
+      - name: Verify APK signature
+        working-directory: app
+        run: |
+          expected=$(keytool -exportcert -keystore "$ANDROID_USER_HOME/debug.keystore" \
+            -storepass android -alias AndroidDebugKey | sha256sum | cut -d' ' -f1)
+          bt=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)
+          if [ ! -x "${bt}apksigner" ]; then
+            echo "::warning::apksigner not found, signature check skipped."
+            exit 0
+          fi
+          certs=$("${bt}apksigner" verify --print-certs Mahfazti.apk)
+          echo "$certs"
+          if ! grep -qi "certificate SHA-256 digest: $expected" <<< "$certs"; then
+            echo "::error::The APK is not signed with the saved key, so it would not install as an update."
+            exit 1
+          fi
+          echo "Signature OK: $expected"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: Mahfazti-Android
+          path: app/Mahfazti.apk
+          retention-days: 3
+
+  ios:
+    name: iPhone (IPA)
+    # The repo is private and macOS minutes count 10x, so iPhone builds run only on request.
+    if: ${{ inputs.platform == 'ios' || inputs.platform == 'both' }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Check main.dart
+        run: |
+          if [ ! -f main.dart ]; then
+            echo "::error::main.dart not found in the repository root. Upload it first."
+            exit 1
+          fi
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Prepare project
+        run: |
+          flutter --version
+          flutter create --org com.mahfazti --project-name mahfazti --platforms=ios app
+          cp main.dart app/lib/main.dart
+          rm -rf app/test app/analysis_options.yaml
+          printf '%s\n' "$PUBSPEC" > app/pubspec.yaml
+          mkdir -p app/assets/fonts
+          for w in Regular Medium SemiBold Bold; do
+            curl -fsSL --retry 3 -o "app/assets/fonts/IBMPlexSansArabic-$w.ttf" "$FONT_URL/IBMPlexSansArabic-$w.ttf"
+          done
+          curl -fsSL --retry 3 -o app/assets/fonts/OFL.txt "$FONT_URL/OFL.txt"
+
+      - name: App name and Arabic language
+        working-directory: app
+        run: |
+          plist=ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName محفظتي" "$plist" \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string محفظتي" "$plist"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations array" "$plist" || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:0 string ar" "$plist" || true
+
+      - name: Build iOS (no code signing)
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build ios --release --no-codesign \
+            --build-name="1.0.$GITHUB_RUN_NUMBER" --build-number="$GITHUB_RUN_NUMBER"
+
+      - name: Package IPA
+        working-directory: app
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry Mahfazti.ipa Payload
+          ls -lh Mahfazti.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: Mahfazti-iOS
+          path: app/Mahfazti.ipa
+          retention-days: 3
+
+  release:
+    name: Publish release
+    needs: [android, ios]
+    if: ${{ !cancelled() && (needs.android.result == 'success' || needs.ios.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download builds
+        uses: actions/download-artifact@v7
+        with:
+          pattern: Mahfazti-*
+          merge-multiple: true
+          path: dist
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: build-${{ github.run_number }}
+          NOTES: |
+            أندرويد: حمّل ملف Mahfazti.apk على الهاتف وافتحه لتثبيته، والتحديث يُثبَّت فوق النسخة السابقة مع الاحتفاظ ببياناتك.
+            آيفون: ثبّت ملف Mahfazti.ipa باستخدام Sideloadly وحساب Apple ID.
+        run: |
+          ls -lh dist
+          extra=()
+          # Keep "latest" pointing at a release that has the APK.
+          [ -f dist/Mahfazti.apk ] || extra=(--latest=false)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --target "$GITHUB_SHA" \
+              --title "محفظتي 1.0.$GITHUB_RUN_NUMBER" --notes "$NOTES" "${extra[@]}"
+          fi
