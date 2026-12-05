@@ -9940,6 +9940,12 @@ class MahfaztiApp extends StatelessWidget {
               GlobalWidgetsLocalizations.delegate,
               GlobalCupertinoLocalizations.delegate,
             ],
+            // لوحة الأرقام على الآيفون ليس بها زر «تم»، لذلك يُغلق الضغط على أي مساحة فارغة لوحة المفاتيح.
+            builder: (BuildContext appContext, Widget? app) => GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+              child: app,
+            ),
             home: child,
           );
         },
