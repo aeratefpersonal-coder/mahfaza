@@ -35,3 +35,5 @@ PGHOST=/tmp PGPORT=5432 PGUSER=postgres supabase/tests/run_local.sh
 ## النشر على Supabase
 
 تُطبَّق الهجرات بالترتيب من لوحة Supabase (SQL Editor) أو بأداة Supabase CLI. لا يُشغَّل `tests/00_local_stub.sql` على Supabase مطلقاً؛ فهو للاختبار المحلي وحده.
+
+إعدادات الدخول بالبريد الإلكتروني وكلمة السر، وإرسال أكواد التأكيد عبر Gmail، وقوالب الرسائل بالعربية: في [`AUTH.md`](AUTH.md).

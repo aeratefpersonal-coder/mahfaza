@@ -220,7 +220,6 @@ grant execute on function
   public.has_permission(uuid, text, uuid),
   public.shares_project_with(uuid, uuid),
   public.member_project(uuid),
-  public.normalize_phone(text),
   public.project_today(uuid)
 to authenticated;
 

@@ -6,18 +6,10 @@
 -- أدوات عامة
 -- ============================================================
 
-create or replace function public.normalize_phone(p text)
+-- البريد يُحفظ ويُبحث عنه بحروف صغيرة ودون مسافات: Owner@Gmail.com و owner@gmail.com حساب واحد
+create or replace function public.normalize_email(p text)
 returns text language sql immutable as $$
-  select case
-    when p is null or btrim(p) = '' then null
-    else (
-      with d as (select regexp_replace(p, '\D', '', 'g') as x)
-      select case
-        when x like '00%' then substr(x, 3)
-        when x ~ '^01[0125][0-9]{8}$' then '2' || x   -- رقم مصري محلي 01xxxxxxxxx
-        else x
-      end from d)
-  end
+  select nullif(lower(btrim(p)), '')
 $$;
 
 create or replace function public.is_system_admin(p_uid uuid default auth.uid())
@@ -1019,14 +1011,14 @@ begin
   end if;
 end $$;
 
--- إضافة عضو برقم هاتفه (بعد أن يسجّل حسابه ويؤكد رقمه)
-create or replace function public.add_project_member(p_project_id uuid, p_phone text, p_roles text[])
+-- إضافة عضو ببريده الإلكتروني (بعد أن يسجّل حسابه ويؤكد بريده)
+create or replace function public.add_project_member(p_project_id uuid, p_email text, p_roles text[])
 returns public.project_members language plpgsql security definer set search_path = public as $$
 declare v_user uuid; m public.project_members%rowtype; v_prev text;
 begin
   perform public._require(p_project_id, 'member.manage');
   perform public._lock_project(p_project_id);
-  select id into v_user from public.profiles where phone = public.normalize_phone(p_phone);
+  select id into v_user from public.profiles where email = public.normalize_email(p_email);
   if v_user is null then
     raise exception 'USER_NOT_FOUND' using errcode = '22023';
   end if;
@@ -1134,34 +1126,33 @@ end $$;
 -- الملفات الشخصية وسجل التدقيق
 -- ============================================================
 
--- أول مستخدم يسجّل يصبح مدير النظام
-create or replace function public.handle_new_user()
-returns trigger language plpgsql security definer set search_path = public as $$
-begin
-  perform pg_advisory_xact_lock(hashtext('hesabati.first_admin'));
-  insert into public.profiles (id, full_name, phone, is_system_admin)
-  values (new.id, coalesce(new.raw_user_meta_data ->> 'full_name', ''), public.normalize_phone(new.phone),
-          not exists (select 1 from public.profiles where is_system_admin))
-  on conflict (id) do nothing;
-  return new;
-end $$;
-
-create or replace function public.handle_user_phone_change()
+-- الملف الشخصي يُنشأ عند تأكيد البريد لا عند التسجيل: الحساب غير المؤكد لا يظهر لأحد ولا يمكن إضافته لمشروع،
+-- وأول مستخدم يؤكد بريده يصبح مدير النظام. تغيير البريد من إعدادات الحساب ينعكس هنا بعد تأكيد البريد الجديد.
+create or replace function public.handle_auth_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare v_prev text;
 begin
-  if new.phone is distinct from old.phone then
+  if new.email_confirmed_at is null then
+    return new;
+  end if;
+  if not exists (select 1 from public.profiles where id = new.id) then
+    perform pg_advisory_xact_lock(hashtext('hesabati.first_admin'));
+    insert into public.profiles (id, full_name, email, is_system_admin)
+    values (new.id, coalesce(btrim(new.raw_user_meta_data ->> 'full_name'), ''), public.normalize_email(new.email),
+            not exists (select 1 from public.profiles where is_system_admin))
+    on conflict (id) do nothing;
+  elsif tg_op = 'UPDATE' and new.email is distinct from old.email then
     v_prev := public._engine_on();
-    update public.profiles set phone = public.normalize_phone(new.phone) where id = new.id;
+    update public.profiles set email = public.normalize_email(new.email) where id = new.id;
     perform public._engine_restore(v_prev);
   end if;
   return new;
 end $$;
 
 create trigger on_auth_user_created after insert on auth.users
-  for each row execute function public.handle_new_user();
-create trigger on_auth_user_phone_changed after update of phone on auth.users
-  for each row execute function public.handle_user_phone_change();
+  for each row execute function public.handle_auth_user();
+create trigger on_auth_user_updated after update of email, email_confirmed_at on auth.users
+  for each row execute function public.handle_auth_user();
 
 create or replace function public._tg_profiles_guard()
 returns trigger language plpgsql security definer set search_path = public as $$
@@ -1176,8 +1167,8 @@ begin
      and not exists (select 1 from public.profiles where is_system_admin and id <> old.id) then
     raise exception 'LAST_SYSTEM_ADMIN' using errcode = '23514';
   end if;
-  if new.phone is distinct from old.phone and current_setting('app.engine', true) is distinct from 'on' then
-    raise exception 'PHONE_MANAGED_BY_AUTH' using errcode = '42501';
+  if new.email is distinct from old.email and current_setting('app.engine', true) is distinct from 'on' then
+    raise exception 'EMAIL_MANAGED_BY_AUTH' using errcode = '42501';
   end if;
   new.updated_at := now();
   return new;

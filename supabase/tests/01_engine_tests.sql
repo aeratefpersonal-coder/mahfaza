@@ -49,26 +49,29 @@ $$;
 grant execute on all functions in schema test to authenticated;
 
 -- ============================================================
--- المستخدمون: أول من يسجّل يصبح مدير النظام
+-- المستخدمون: الحساب يظهر بعد تأكيد بريده، وأول من يؤكد يصبح مدير النظام
 -- ============================================================
-insert into auth.users (id, phone, raw_user_meta_data) values
-  ('00000000-0000-0000-0000-00000000000a', '+201000000001', '{"full_name":"عبدالرحمن"}'),
-  ('00000000-0000-0000-0000-00000000000b', '201000000002', '{"full_name":"مدير المشروع"}'),
-  ('00000000-0000-0000-0000-00000000000c', '01000000003', '{"full_name":"مدخل بيانات"}'),
-  ('00000000-0000-0000-0000-00000000000d', '201000000004', '{"full_name":"مشاهد"}'),
-  ('00000000-0000-0000-0000-00000000000e', '201000000005', '{"full_name":"غريب"}'),
-  ('00000000-0000-0000-0000-00000000000f', '201000000006', '{"full_name":"معتمِد"}');
+insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-000000000099', 'Early.Bird@Gmail.com', null, '{"full_name":"سجّل ولم يؤكد"}'),
+  ('00000000-0000-0000-0000-00000000000a', 'Owner@Gmail.com', now(), '{"full_name":"عبدالرحمن"}'),
+  ('00000000-0000-0000-0000-00000000000b', 'manager@gmail.com', now(), '{"full_name":"مدير المشروع"}'),
+  ('00000000-0000-0000-0000-00000000000c', 'entry@gmail.com', now(), '{"full_name":"مدخل بيانات"}'),
+  ('00000000-0000-0000-0000-00000000000d', 'viewer@gmail.com', now(), '{"full_name":"مشاهد"}'),
+  ('00000000-0000-0000-0000-00000000000e', 'outsider@gmail.com', now(), '{"full_name":"غريب"}'),
+  ('00000000-0000-0000-0000-00000000000f', 'approver@gmail.com', now(), '{"full_name":"معتمِد"}');
 select test.put('A', '00000000-0000-0000-0000-00000000000a'), test.put('M', '00000000-0000-0000-0000-00000000000b'),
        test.put('E', '00000000-0000-0000-0000-00000000000c'), test.put('V', '00000000-0000-0000-0000-00000000000d'),
-       test.put('O', '00000000-0000-0000-0000-00000000000e'), test.put('AP', '00000000-0000-0000-0000-00000000000f');
+       test.put('O', '00000000-0000-0000-0000-00000000000e'), test.put('AP', '00000000-0000-0000-0000-00000000000f'),
+       test.put('U', '00000000-0000-0000-0000-000000000099');
 
 do $$
 begin
-  assert (select is_system_admin from public.profiles where id = test.id('A')), 'first user must be system admin';
+  assert not exists (select 1 from public.profiles where id = test.id('U')), 'unconfirmed sign-up has no profile';
+  assert (select is_system_admin from public.profiles where id = test.id('A')), 'first confirmed user must be system admin';
   assert (select count(*) from public.profiles where is_system_admin) = 1, 'only one system admin';
-  assert (select phone from public.profiles where id = test.id('A')) = '201000000001', 'phone normalized (+20)';
-  assert (select phone from public.profiles where id = test.id('E')) = '201000000003', 'phone normalized (01x local)';
-  raise notice 'ok 1 - profiles and first admin';
+  assert (select email from public.profiles where id = test.id('A')) = 'owner@gmail.com', 'email stored in lower case';
+  assert (select full_name from public.profiles where id = test.id('A')) = 'عبدالرحمن', 'name from sign-up form';
+  raise notice 'ok 1 - profiles created on email confirmation, first confirmed user is admin';
 end $$;
 
 -- ============================================================
@@ -94,13 +97,35 @@ end $$;
 
 do $$
 begin
-  perform public.add_project_member(test.id('p1'), '01000000003', array['entry']);
-  perform public.add_project_member(test.id('p1'), '+201000000004', array['viewer']);
-  perform public.add_project_member(test.id('p1'), '201000000006', array['approver']);
-  perform test.expect_error($q$select public.add_project_member(test.id('p1'), '01099999999', array['entry'])$q$, 'USER_NOT_FOUND');
-  perform test.expect_error($q$select public.add_project_member(test.id('p1'), '01000000003', array['system_admin'])$q$, 'INVALID_ROLE');
+  perform public.add_project_member(test.id('p1'), ' Entry@Gmail.com ', array['entry']);
+  perform public.add_project_member(test.id('p1'), 'VIEWER@gmail.com', array['viewer']);
+  perform public.add_project_member(test.id('p1'), 'approver@gmail.com', array['approver']);
+  perform test.expect_error($q$select public.add_project_member(test.id('p1'), 'nobody@gmail.com', array['entry'])$q$, 'USER_NOT_FOUND');
+  perform test.expect_error($q$select public.add_project_member(test.id('p1'), 'early.bird@gmail.com', array['viewer'])$q$,
+                            'USER_NOT_FOUND');
+  perform test.expect_error($q$select public.add_project_member(test.id('p1'), 'entry@gmail.com', array['system_admin'])$q$, 'INVALID_ROLE');
   assert (select count(*) from public.project_members where project_id = test.id('p1')) = 4, 'members added';
-  raise notice 'ok 3 - members by phone';
+end $$;
+
+-- يؤكد بريده لاحقاً: يظهر حسابه الآن ويمكن إضافته، دون أن يصبح مديراً للنظام
+reset role;
+update auth.users set email_confirmed_at = now() where id = test.id('U');
+-- تغيير البريد من إعدادات الحساب ينعكس على الملف الشخصي
+update auth.users set email = 'Viewer.New@Gmail.com' where id = test.id('V');
+do $$
+begin
+  assert exists (select 1 from public.profiles where id = test.id('U') and email = 'early.bird@gmail.com' and not is_system_admin),
+         'profile created on confirmation, not admin';
+  assert (select email from public.profiles where id = test.id('V')) = 'viewer.new@gmail.com', 'email change synced';
+end $$;
+set role authenticated;
+do $$
+begin
+  -- لا يرى المدير ملف المستخدم الجديد قبل أن يشاركه مشروعاً، ثم يراه بعد إضافته
+  assert not exists (select 1 from public.profiles where id = test.id('U')), 'strangers are invisible';
+  perform public.add_project_member(test.id('p2'), 'Early.Bird@gmail.com', array['viewer']);
+  assert exists (select 1 from public.profiles where id = test.id('U')), 'co-members are visible';
+  raise notice 'ok 3 - members added by email (any letter case), unconfirmed accounts cannot be added';
 end $$;
 
 do $$
@@ -346,6 +371,8 @@ begin
     test.id('p1'), test.id('cash'), test.cat(test.id('p1'), 'مبيعات وخدمات')), 'PERMISSION_DENIED');
   perform test.expect_error(format($q$select public.project_summary(%L, current_date, current_date)$q$, test.id('p1')), 'PERMISSION_DENIED');
   perform test.expect_error(format($q$update public.profiles set is_system_admin = true where id = %L$q$, test.id('O')), 'PERMISSION_DENIED');
+  perform test.expect_error(format($q$update public.profiles set email = 'owner@gmail.com' where id = %L$q$, test.id('O')),
+                            'permission denied');
   raise notice 'ok 15 - outsider sees nothing';
 end $$;
 

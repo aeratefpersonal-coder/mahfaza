@@ -11,7 +11,7 @@ create extension if not exists pgcrypto;
 create table public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   full_name text not null default '',
-  phone text unique,
+  email text unique check (email = lower(email)),
   theme text not null default 'system' check (theme in ('system', 'light', 'dark')),
   digits_style text not null default 'latin' check (digits_style in ('latin', 'arabic')),
   is_system_admin boolean not null default false,
