@@ -1,5 +1,5 @@
 // =============================================================================
-// محفظتي — تطبيق تسجيل المصروفات والدخل (Flutter)
+// حساباتي (محفظتي سابقاً) — تطبيق تسجيل المصروفات والدخل (Flutter)
 // النسخة المجمَّعة في ملف واحد للبناء على GitHub Actions.
 // الملف يحتوي على التطبيق كاملاً: الألوان، النماذج، التخزين، الشاشات والعناصر.
 // =============================================================================
@@ -6966,7 +6966,7 @@ class _Header extends StatelessWidget {
                   style: TextStyle(fontSize: 12.5, color: palette.textMuted),
                 ),
                 Text(
-                  'محفظتي',
+                  'حساباتي',
                   style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: palette.textPrimary),
                 ),
               ],
@@ -8880,7 +8880,7 @@ class SettingsScreen extends StatelessWidget {
                 const Icon(Icons.account_balance_wallet_rounded, color: AppColors.gold),
                 const SizedBox(height: 6),
                 Text(
-                  'محفظتي • الإصدار 1.0.0',
+                  'حساباتي • الإصدار 1.0.0',
                   style: TextStyle(color: palette.textMuted, fontSize: 12.5),
                 ),
                 Text(
@@ -9928,7 +9928,7 @@ class MahfaztiApp extends StatelessWidget {
         listenable: store,
         builder: (BuildContext context, Widget? child) {
           return MaterialApp(
-            title: 'محفظتي',
+            title: 'حساباتي',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.light,
             darkTheme: AppTheme.dark,

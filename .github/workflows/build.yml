@@ -1,7 +1,7 @@
-# يبني تطبيق «محفظتي» لأندرويد (APK) تلقائيًا عند كل تعديل، وللآيفون (IPA) عند الطلب، وينشر الملفات في صفحة Releases.
-# للتشغيل اليدوي: Actions ← Build Mahfazti ← Run workflow، ثم اختر android أو ios أو both.
+# يبني تطبيق «حساباتي» لأندرويد (APK) تلقائيًا عند كل تعديل، وللآيفون (IPA) عند الطلب، وينشر الملفات في صفحة Releases.
+# للتشغيل اليدوي: Actions ← Build Hesabati ← Run workflow، ثم اختر android أو ios أو both.
 
-name: Build Mahfazti
+name: Build Hesabati
 
 on:
   workflow_dispatch:
@@ -35,7 +35,7 @@ env:
   FONT_URL: https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexsansarabic
   PUBSPEC: |
     name: mahfazti
-    description: "Mahfazti - expense tracker"
+    description: "Hesabati - personal and project finances"
     publish_to: 'none'
     version: 1.0.0+1
 
@@ -108,8 +108,8 @@ jobs:
       - name: App name
         run: |
           manifest=app/android/app/src/main/AndroidManifest.xml
-          sed -i 's/android:label="[^"]*"/android:label="محفظتي"/' "$manifest"
-          grep -q 'android:label="محفظتي"' "$manifest"
+          sed -i 's/android:label="[^"]*"/android:label="حساباتي"/' "$manifest"
+          grep -q 'android:label="حساباتي"' "$manifest"
 
       # Every build must be signed with the same key, otherwise Android refuses
       # to install an update over the old app. The key is created once and kept
@@ -157,8 +157,8 @@ jobs:
           flutter pub get
           flutter build apk --release \
             --build-name="1.0.$GITHUB_RUN_NUMBER" --build-number="$GITHUB_RUN_NUMBER"
-          cp build/app/outputs/flutter-apk/app-release.apk Mahfazti.apk
-          ls -lh Mahfazti.apk
+          cp build/app/outputs/flutter-apk/app-release.apk Hesabati.apk
+          ls -lh Hesabati.apk
 
       - name: Verify APK signature
         working-directory: app
@@ -170,7 +170,7 @@ jobs:
             echo "::warning::apksigner not found, signature check skipped."
             exit 0
           fi
-          certs=$("${bt}apksigner" verify --print-certs Mahfazti.apk)
+          certs=$("${bt}apksigner" verify --print-certs Hesabati.apk)
           echo "$certs"
           if ! grep -qi "certificate SHA-256 digest: $expected" <<< "$certs"; then
             echo "::error::The APK is not signed with the saved key, so it would not install as an update."
@@ -181,8 +181,8 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v6
         with:
-          name: Mahfazti-Android
-          path: app/Mahfazti.apk
+          name: Hesabati-Android
+          path: app/Hesabati.apk
           retention-days: 3
 
   ios:
@@ -225,8 +225,8 @@ jobs:
         working-directory: app
         run: |
           plist=ios/Runner/Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName محفظتي" "$plist" \
-            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string محفظتي" "$plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName حساباتي" "$plist" \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string حساباتي" "$plist"
           /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations array" "$plist" || true
           /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:0 string ar" "$plist" || true
 
@@ -242,14 +242,14 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -qry Mahfazti.ipa Payload
-          ls -lh Mahfazti.ipa
+          zip -qry Hesabati.ipa Payload
+          ls -lh Hesabati.ipa
 
       - name: Upload artifact
         uses: actions/upload-artifact@v6
         with:
-          name: Mahfazti-iOS
-          path: app/Mahfazti.ipa
+          name: Hesabati-iOS
+          path: app/Hesabati.ipa
           retention-days: 3
 
   release:
@@ -262,7 +262,7 @@ jobs:
       - name: Download builds
         uses: actions/download-artifact@v7
         with:
-          pattern: Mahfazti-*
+          pattern: Hesabati-*
           merge-multiple: true
           path: dist
 
@@ -272,16 +272,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: build-${{ github.run_number }}
           NOTES: |
-            أندرويد: حمّل ملف Mahfazti.apk على الهاتف وافتحه لتثبيته، والتحديث يُثبَّت فوق النسخة السابقة مع الاحتفاظ ببياناتك.
-            آيفون: ثبّت ملف Mahfazti.ipa باستخدام Sideloadly وحساب Apple ID.
+            أندرويد: حمّل ملف Hesabati.apk على الهاتف وافتحه لتثبيته، والتحديث يُثبَّت فوق النسخة السابقة مع الاحتفاظ ببياناتك.
+            آيفون: ثبّت ملف Hesabati.ipa باستخدام Sideloadly وحساب Apple ID.
         run: |
           ls -lh dist
           extra=()
           # Keep "latest" pointing at a release that has the APK.
-          [ -f dist/Mahfazti.apk ] || extra=(--latest=false)
+          [ -f dist/Hesabati.apk ] || extra=(--latest=false)
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else
             gh release create "$TAG" dist/* --target "$GITHUB_SHA" \
-              --title "محفظتي 1.0.$GITHUB_RUN_NUMBER" --notes "$NOTES" "${extra[@]}"
+              --title "حساباتي 1.0.$GITHUB_RUN_NUMBER" --notes "$NOTES" "${extra[@]}"
           fi
