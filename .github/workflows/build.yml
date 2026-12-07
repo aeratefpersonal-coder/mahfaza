@@ -296,18 +296,22 @@ jobs:
       - name: App name, window and data folder
         working-directory: app
         run: |
-          sed -i 's/set(BINARY_NAME "mahfazti")/set(BINARY_NAME "Hesabati")/' windows/CMakeLists.txt
-          grep -q 'set(BINARY_NAME "Hesabati")' windows/CMakeLists.txt
           main=windows/runner/main.cpp
+          rc=windows/runner/Runner.rc
+          sed -i 's/set(BINARY_NAME "mahfazti")/set(BINARY_NAME "Hesabati")/' windows/CMakeLists.txt
           sed -i 's/window.Create(L"mahfazti"/window.Create(L"\\u062D\\u0633\\u0627\\u0628\\u0627\\u062A\\u064A"/' "$main"
           sed -i 's/Win32Window::Size size(1280, 720);/Win32Window::Size size(560, 680);/' "$main"
-          grep -qF 'window.Create(L"ح' "$main"
-          grep -qF 'size(560, 680)' "$main"
-          rc=windows/runner/Runner.rc
           for key in CompanyName FileDescription InternalName ProductName LegalCopyright; do
             sed -i "s/\"$key\", \"[^\"]*\"/\"$key\", \"Hesabati\"/" "$rc"
           done
           sed -i 's/"OriginalFilename", "[^"]*"/"OriginalFilename", "Hesabati.exe"/' "$rc"
+          # الأسطر بعد التعديل تُطبع أولاً، فيظهر في السجل سبب أي فحص يفشل بعدها
+          grep -n 'BINARY_NAME' windows/CMakeLists.txt
+          grep -n 'window.Create\|Size size' "$main"
+          grep -n 'VALUE "' "$rc"
+          grep -q 'set(BINARY_NAME "Hesabati")' windows/CMakeLists.txt
+          grep -qF 'window.Create(L"\u062D' "$main"
+          grep -qF 'size(560, 680)' "$main"
           grep -q '"CompanyName", "Hesabati"' "$rc"
           grep -q '"ProductName", "Hesabati"' "$rc"
           grep -q '"OriginalFilename", "Hesabati.exe"' "$rc"
