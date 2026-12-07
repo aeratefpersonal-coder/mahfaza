@@ -1,7 +1,10 @@
-# يبني تطبيق «حساباتي» لأندرويد (APK) ولويندوز (برنامج تثبيت) تلقائيًا عند كل تعديل، وللآيفون (IPA) عند الطلب،
-# وينشر الملفات في صفحة Releases. الإصدارات تُنشر من main وحده؛ تشغيل الملف على فرع آخر يبني ويختبر فقط.
-# للتشغيل اليدوي: Actions ← Build Hesabati ← Run workflow، ثم اختر المنصة
-# (both = أندرويد وآيفون، all = أندرويد وآيفون وويندوز).
+# يبني «حساباتي» عند كل تعديل على main: نسخة الآيفون تُرفع إلى TestFlight، ونسخة ويندوز تُنشر في صفحة Releases.
+# نسخة أندرويد تُبنى عند الطلب فقط. للتشغيل اليدوي: Actions ← Build Hesabati ← Run workflow ثم اختر المنصة
+# (all = الثلاث). إصدارات صفحة Releases تُنشر من main وحده؛ التشغيل على فرع آخر يختبر البناء فقط.
+#
+# الآيفون يحتاج ثلاثة أسرار في المستودع (Settings ← Secrets and variables ← Actions) لمفتاح
+# App Store Connect API بصلاحية Admin: ASC_KEY_ID وASC_ISSUER_ID وASC_KEY_P8 (محتوى ملف ‎.p8 كاملاً).
+# بدونها تُتخطى نسخة الآيفون مع تنبيه، ويستمر بناء ويندوز.
 
 name: Build Hesabati
 
@@ -11,18 +14,20 @@ on:
       platform:
         description: 'Platform to build'
         type: choice
-        default: android
+        default: ios
         options:
-          - android
           - ios
           - windows
-          - both
+          - android
           - all
   push:
     branches: [main, master]
     paths:
       - 'main.dart'
+      - 'src/**'
       - '.github/workflows/build.yml'
+      - '.github/ios/**'
+      - '.github/windows/**'
 
 permissions:
   contents: write
@@ -70,7 +75,7 @@ env:
 jobs:
   android:
     name: Android (APK)
-    if: ${{ inputs.platform != 'ios' && inputs.platform != 'windows' }}
+    if: ${{ inputs.platform == 'android' || inputs.platform == 'all' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -101,6 +106,7 @@ jobs:
           flutter --version
           flutter create --org com.mahfazti --project-name mahfazti --platforms=android app
           cp main.dart app/lib/main.dart
+          cp -R src app/lib/src
           rm -rf app/test app/analysis_options.yaml
           printf '%s\n' "$PUBSPEC" > app/pubspec.yaml
           mkdir -p app/assets/fonts
@@ -189,12 +195,100 @@ jobs:
           path: app/Hesabati.apk
           retention-days: 3
 
+  # تجهيز توقيع الآيفون على Linux (أرخص من macOS بعشر مرات): تسجيل المعرّف، والتحقق من سجل التطبيق،
+  # وشهادة التوزيع وملف التوزيع، ومجموعة TestFlight الداخلية. يتوقف هنا إن نقص شيء، قبل تشغيل macOS.
+  ios-setup:
+    name: iPhone signing (App Store Connect)
+    if: ${{ github.event_name == 'push' || inputs.platform == 'ios' || inputs.platform == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+      team_id: ${{ steps.setup.outputs.team_id }}
+      profile_name: ${{ steps.setup.outputs.profile_name }}
+      app_apple_id: ${{ steps.setup.outputs.app_apple_id }}
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check secrets
+        id: check
+        run: |
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ]; then
+            echo "::warning::نسخة الآيفون لم تُبنَ: أضف الأسرار ASC_KEY_ID وASC_ISSUER_ID وASC_KEY_P8 في إعدادات المستودع."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.check.outputs.ready == 'true'
+        uses: actions/checkout@v6
+
+      # شهادة التوزيع محفوظة في مسودة إصدار خاصة، مشفّرة بكلمة مشتقة من مفتاح الـ API
+      - name: Saved signing certificate
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios"
+          rel_id=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == "ios-signing-key") | .id' | sed -n 1p)
+          echo "IOS_REL_ID=$rel_id" >> "$GITHUB_ENV"
+          if [ -n "$rel_id" ]; then
+            asset_id=$(gh api "repos/$GH_REPO/releases/$rel_id/assets" \
+              --jq '.[] | select(.name == "ios-distribution.p12") | .id' | sed -n 1p)
+            if [ -n "$asset_id" ]; then
+              gh api -H "Accept: application/octet-stream" "repos/$GH_REPO/releases/assets/$asset_id" \
+                > "$RUNNER_TEMP/ios/ios-distribution.p12"
+              echo "Found the saved signing certificate."
+            fi
+          fi
+
+      - name: App Store Connect setup
+        id: setup
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          python3 -m pip install --quiet --disable-pip-version-check "pyjwt[crypto]"
+          python3 .github/ios/asc.py setup --bundle-id com.mahfazti.mahfazti \
+            --p12 "$RUNNER_TEMP/ios/ios-distribution.p12" \
+            --profile-out "$RUNNER_TEMP/ios/Hesabati_AppStore.mobileprovision"
+
+      - name: Save the new signing certificate
+        if: steps.setup.outputs.p12_created == 'true'
+        run: |
+          if [ -n "$IOS_REL_ID" ]; then
+            gh api -X DELETE "repos/$GH_REPO/releases/$IOS_REL_ID"
+          fi
+          gh release create ios-signing-key "$RUNNER_TEMP/ios/ios-distribution.p12" --draft \
+            --title "مفتاح توقيع آيفون (لا تحذفه ولا تنشره)" \
+            --notes "هذه المسودة تحفظ شهادة توزيع Apple التي تُوقَّع بها نسخ الآيفون. الملف مشفّر بكلمة مشتقة من مفتاح App Store Connect المحفوظ في أسرار المستودع، فلا يُستخدم بدونه. المسودات لا يراها أحد غير صاحب المستودع."
+
+      - name: Upload provisioning profile
+        if: steps.check.outputs.ready == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: ios-profile
+          path: ${{ runner.temp }}/ios/Hesabati_AppStore.mobileprovision
+          retention-days: 1
+
   ios:
-    name: iPhone (IPA)
-    # The repo is private and macOS minutes count 10x, so iPhone builds run only on request.
-    if: ${{ inputs.platform == 'ios' || inputs.platform == 'both' || inputs.platform == 'all' }}
+    name: iPhone (TestFlight)
+    needs: ios-setup
+    if: ${{ needs.ios-setup.outputs.ready == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 60
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TEAM_ID: ${{ needs.ios-setup.outputs.team_id }}
+      PROFILE_NAME: ${{ needs.ios-setup.outputs.profile_name }}
+      APP_APPLE_ID: ${{ needs.ios-setup.outputs.app_apple_id }}
+      BUNDLE_ID: com.mahfazti.mahfazti
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -205,6 +299,20 @@ jobs:
             echo "::error::main.dart not found in the repository root. Upload it first."
             exit 1
           fi
+
+      # منذ 28 أبريل 2026 لا تقبل Apple إلا النسخ المبنية بـ Xcode 26 أو أحدث
+      - name: Select Xcode 26 or later
+        run: |
+          current=$(xcodebuild -version | head -n 1 | awk '{print $2}')
+          if [ "${current%%.*}" -lt 26 ]; then
+            candidate=$(printf '%s\n' /Applications/Xcode_2[6-9]*.app | grep -vi beta | grep -v '\*' | sort -V | tail -n 1 || true)
+            if [ -z "$candidate" ]; then
+              echo "::error::App Store Connect needs Xcode 26 or later; this runner has Xcode $current."
+              exit 1
+            fi
+            sudo xcode-select -s "$candidate/Contents/Developer"
+          fi
+          xcodebuild -version
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -217,6 +325,7 @@ jobs:
           flutter --version
           flutter create --org com.mahfazti --project-name mahfazti --platforms=ios app
           cp main.dart app/lib/main.dart
+          cp -R src app/lib/src
           rm -rf app/test app/analysis_options.yaml
           printf '%s\n' "$PUBSPEC" > app/pubspec.yaml
           mkdir -p app/assets/fonts
@@ -225,7 +334,7 @@ jobs:
           done
           curl -fsSL --retry 3 -o app/assets/fonts/OFL.txt "$FONT_URL/OFL.txt"
 
-      - name: App name and Arabic language
+      - name: App name, Arabic language and export compliance
         working-directory: app
         run: |
           plist=ios/Runner/Info.plist
@@ -233,28 +342,109 @@ jobs:
             || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string حساباتي" "$plist"
           /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations array" "$plist" || true
           /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:0 string ar" "$plist" || true
+          # لا تشفير غير HTTPS، فلا يسأل TestFlight عن قيود التصدير مع كل نسخة
+          /usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" "$plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$plist"
 
-      - name: Build iOS (no code signing)
-        working-directory: app
-        run: |
-          flutter pub get
-          flutter build ios --release --no-codesign \
-            --build-name="1.0.$GITHUB_RUN_NUMBER" --build-number="$GITHUB_RUN_NUMBER"
-
-      - name: Package IPA
-        working-directory: app
-        run: |
-          mkdir -p Payload
-          cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -qry Hesabati.ipa Payload
-          ls -lh Hesabati.ipa
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v6
+      - name: Download provisioning profile
+        uses: actions/download-artifact@v7
         with:
-          name: Hesabati-iOS
-          path: app/Hesabati.ipa
-          retention-days: 3
+          name: ios-profile
+          path: ${{ runner.temp }}/ios
+
+      - name: Signing keychain and profile
+        run: |
+          ios="$RUNNER_TEMP/ios"
+          rel_id=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == "ios-signing-key") | .id' | sed -n 1p)
+          asset_id=$(gh api "repos/$GH_REPO/releases/$rel_id/assets" \
+            --jq '.[] | select(.name == "ios-distribution.p12") | .id' | sed -n 1p)
+          gh api -H "Accept: application/octet-stream" "repos/$GH_REPO/releases/assets/$asset_id" > "$ios/dist.p12"
+          p12_pw=$(python3 .github/ios/asc.py p12-password)
+          echo "::add-mask::$p12_pw"
+
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          kc_pw=$(openssl rand -hex 16)
+          echo "KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          security create-keychain -p "$kc_pw" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$kc_pw" "$keychain"
+          curl -fsSL --retry 3 -o "$ios/AppleWWDRCAG3.cer" https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer
+          security import "$ios/AppleWWDRCAG3.cer" -k "$keychain" -A || true
+          security import "$ios/dist.p12" -k "$keychain" -P "$p12_pw" -A -t cert -f pkcs12
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kc_pw" "$keychain" > /dev/null
+          existing=()
+          while IFS= read -r line; do existing+=("$(xargs <<< "$line")"); done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$keychain" "${existing[@]}"
+          security find-identity -v -p codesigning "$keychain"
+
+          profile="$ios/Hesabati_AppStore.mobileprovision"
+          security cms -D -i "$profile" > "$ios/profile.plist"
+          uuid=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$ios/profile.plist")
+          for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" \
+                     "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$dir"
+            cp "$profile" "$dir/$uuid.mobileprovision"
+          done
+          echo "Installed provisioning profile $uuid"
+
+      - name: Manual App Store signing
+        run: |
+          python3 .github/ios/asc.py sign-project --pbxproj app/ios/Runner.xcodeproj/project.pbxproj \
+            --bundle-id "$BUNDLE_ID" --team-id "$TEAM_ID" --profile-name "$PROFILE_NAME"
+
+      - name: Build IPA
+        working-directory: app
+        run: |
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict><key>$BUNDLE_ID</key><string>$PROFILE_NAME</string></dict>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          EOF
+          flutter pub get
+          flutter build ipa --release \
+            --build-name="1.0.$GITHUB_RUN_NUMBER" --build-number="$GITHUB_RUN_NUMBER" \
+            --export-options-plist="$RUNNER_TEMP/export.plist"
+          ls -l build/ios/ipa
+
+      - name: Upload to TestFlight
+        working-directory: app
+        run: |
+          ipas=(build/ios/ipa/*.ipa)
+          ipa="${ipas[0]}"
+          [ -f "$ipa" ] || { echo "::error::No IPA was produced."; exit 1; }
+          keys="$HOME/.appstoreconnect/private_keys"
+          mkdir -p "$keys"
+          printf '%s\n' "$ASC_KEY_P8" > "$keys/AuthKey_$ASC_KEY_ID.p8"
+          if ! xcrun altool --upload-package "$ipa" --type ios --apple-id "$APP_APPLE_ID" \
+                 --bundle-id "$BUNDLE_ID" --bundle-version "$GITHUB_RUN_NUMBER" \
+                 --bundle-short-version-string "1.0.$GITHUB_RUN_NUMBER" \
+                 --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"; then
+            echo "::warning::altool --upload-package failed; retrying with --upload-app."
+            xcrun altool --upload-app --file "$ipa" --type ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          fi
+          {
+            echo "### حساباتي 1.0.$GITHUB_RUN_NUMBER رُفعت إلى TestFlight"
+            echo "تظهر في تطبيق TestFlight بعد أن تنتهي Apple من معالجتها، وعادةً خلال دقائق."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove signing material
+        if: always()
+        run: |
+          if [ -n "${KEYCHAIN:-}" ]; then security delete-keychain "$KEYCHAIN" || true; fi
+          rm -f "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8" "$RUNNER_TEMP/ios/dist.p12"
 
   windows:
     name: Windows (installer)
@@ -283,6 +473,7 @@ jobs:
           flutter --version
           flutter create --org com.mahfazti --project-name mahfazti --platforms=windows app
           cp main.dart app/lib/main.dart
+          cp -R src app/lib/src
           rm -rf app/test app/analysis_options.yaml
           printf '%s\n' "$PUBSPEC" > app/pubspec.yaml
           mkdir -p app/assets/fonts
@@ -300,7 +491,10 @@ jobs:
           rc=windows/runner/Runner.rc
           sed -i 's/set(BINARY_NAME "mahfazti")/set(BINARY_NAME "Hesabati")/' windows/CMakeLists.txt
           sed -i 's/window.Create(L"mahfazti"/window.Create(L"\\u062D\\u0633\\u0627\\u0628\\u0627\\u062A\\u064A"/' "$main"
-          sed -i 's/Win32Window::Size size(1280, 720);/Win32Window::Size size(560, 680);/' "$main"
+          sed -i 's/Win32Window::Size size(1280, 720);/Win32Window::Size size(1280, 800);/' "$main"
+          # واجهة الكمبيوتر تعمل بملء الشاشة: النافذة تُفتح مكبّرة
+          sed -i 's/ShowWindow(window_handle_, SW_SHOWNORMAL);/ShowWindow(window_handle_, SW_SHOWMAXIMIZED);/' windows/runner/win32_window.cpp
+          grep -n 'ShowWindow' windows/runner/win32_window.cpp
           for key in CompanyName FileDescription InternalName ProductName LegalCopyright; do
             sed -i "s/\"$key\", \"[^\"]*\"/\"$key\", \"Hesabati\"/" "$rc"
           done
@@ -311,7 +505,8 @@ jobs:
           grep -n 'VALUE "' "$rc"
           grep -q 'set(BINARY_NAME "Hesabati")' windows/CMakeLists.txt
           grep -qF 'window.Create(L"\u062D' "$main"
-          grep -qF 'size(560, 680)' "$main"
+          grep -qF 'size(1280, 800)' "$main"
+          grep -qF 'SW_SHOWMAXIMIZED' windows/runner/win32_window.cpp
           grep -q '"CompanyName", "Hesabati"' "$rc"
           grep -q '"ProductName", "Hesabati"' "$rc"
           grep -q '"OriginalFilename", "Hesabati.exe"' "$rc"
@@ -352,9 +547,10 @@ jobs:
 
   release:
     name: Publish release
-    needs: [android, ios, windows]
-    # الإصدارات من main وحده؛ تشغيل الملف على فرع آخر يكتفي بالبناء (والملفات في Artifacts)
-    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.android.result == 'success' || needs.ios.result == 'success' || needs.windows.result == 'success') }}
+    needs: [android, windows]
+    # الإصدارات من main وحده؛ تشغيل الملف على فرع آخر يكتفي بالبناء (والملفات في Artifacts).
+    # الآيفون لا يمر من هنا: يُرفع إلى TestFlight مباشرة.
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.android.result == 'success' || needs.windows.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -370,18 +566,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: build-${{ github.run_number }}
-          NOTES: |
-            أندرويد: حمّل ملف Hesabati.apk على الهاتف وافتحه لتثبيته، والتحديث يُثبَّت فوق النسخة السابقة مع الاحتفاظ ببياناتك.
-            آيفون: ثبّت ملف Hesabati.ipa باستخدام Sideloadly وحساب Apple ID.
-            ويندوز: حمّل Hesabati-Setup.exe وشغّله. إذا ظهرت رسالة «Windows protected your PC» فاضغط More info ثم Run anyway. التحديث يُثبَّت فوق السابق مع الاحتفاظ ببياناتك.
         run: |
           ls -lh dist
+          notes=()
+          if [ -f dist/Hesabati-Setup.exe ]; then
+            notes+=("ويندوز: حمّل Hesabati-Setup.exe وشغّله. إذا ظهرت رسالة «Windows protected your PC» فاضغط More info ثم Run anyway. التحديث يُثبَّت فوق السابق مع الاحتفاظ ببياناتك.")
+          fi
+          if [ -f dist/Hesabati.apk ]; then
+            notes+=("أندرويد: حمّل Hesabati.apk على الهاتف وافتحه لتثبيته، والتحديث يُثبَّت فوق النسخة السابقة مع الاحتفاظ ببياناتك.")
+          fi
+          notes+=("آيفون: التحديثات تصل عبر تطبيق TestFlight.")
+          printf '%s\n\n' "${notes[@]}" > "$RUNNER_TEMP/notes.md"
           extra=()
-          # Keep "latest" pointing at a release that has the APK.
-          [ -f dist/Hesabati.apk ] || extra=(--latest=false)
+          # "latest" يبقى على آخر إصدار فيه برنامج ويندوز
+          [ -f dist/Hesabati-Setup.exe ] || extra=(--latest=false)
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else
             gh release create "$TAG" dist/* --target "$GITHUB_SHA" \
-              --title "حساباتي 1.0.$GITHUB_RUN_NUMBER" --notes "$NOTES" "${extra[@]}"
+              --title "حساباتي 1.0.$GITHUB_RUN_NUMBER" --notes-file "$RUNNER_TEMP/notes.md" "${extra[@]}"
           fi
