@@ -5975,10 +5975,12 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       _repeat = widget.initialRepeat;
     }
     _noteFocus.addListener(_onFocusChanged);
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _noteFocus.removeListener(_onFocusChanged);
     _noteFocus.dispose();
     _noteController.dispose();
@@ -5987,6 +5989,65 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
   void _onFocusChanged() {
     if (mounted) setState(() {});
+  }
+
+  // لوحة مفاتيح الكمبيوتر (ويندوز): الأرقام والعمليات والمسح تعمل كأزرار لوحة المبلغ،
+  // وDelete يمسح المبلغ، وEnter يحفظ. لا تعمل أثناء الكتابة في حقل نصي،
+  // ولا حين تكون نافذة أو قائمة أخرى مفتوحة فوق هذه الشاشة.
+  bool _onHardwareKey(KeyEvent event) {
+    if (event is KeyUpEvent || !mounted) return false;
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return false;
+    final BuildContext? focused = FocusManager.instance.primaryFocus?.context;
+    if (focused != null && focused.findAncestorStateOfType<EditableTextState>() != null) return false;
+    final LogicalKeyboardKey k = event.logicalKey;
+    if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter) {
+      if (event is KeyDownEvent) _save();
+      return true;
+    }
+    if (k == LogicalKeyboardKey.delete) {
+      _clearAmount();
+      return true;
+    }
+    final String? key = _keypadKeyFor(event);
+    if (key == null) return false;
+    _keypadOpen = true;
+    _onKey(key);
+    return true;
+  }
+
+  static const String _westernDigits = '0123456789';
+  static const String _easternDigits = '٠١٢٣٤٥٦٧٨٩';
+
+  static String? _keypadKeyFor(KeyEvent event) {
+    final LogicalKeyboardKey k = event.logicalKey;
+    if (k == LogicalKeyboardKey.backspace) return 'back';
+    if (k == LogicalKeyboardKey.numpadAdd) return '+';
+    if (k == LogicalKeyboardKey.numpadSubtract) return '-';
+    if (k == LogicalKeyboardKey.numpadMultiply) return '×';
+    if (k == LogicalKeyboardKey.numpadDivide) return '÷';
+    if (k == LogicalKeyboardKey.numpadDecimal) return '.';
+    final String? ch = event.character;
+    if (ch == null || ch.length != 1) return null;
+    if (_westernDigits.contains(ch)) return ch;
+    final int eastern = _easternDigits.indexOf(ch);
+    if (eastern >= 0) return _westernDigits[eastern];
+    switch (ch) {
+      case '.':
+      case ',':
+      case '٫':
+        return '.';
+      case '+':
+        return '+';
+      case '-':
+        return '-';
+      case '*':
+      case '×':
+        return '×';
+      case '/':
+      case '÷':
+        return '÷';
+    }
+    return null;
   }
 
   String? _otherAccount(WalletStore store, String id) {
@@ -9915,6 +9976,41 @@ class _AddButton extends StatelessWidget {
 // -----------------------------------------------------------------------------
 
 /// جذر التطبيق: اللغة العربية واتجاه من اليمين لليسار والمظهر الفاتح/الداكن.
+/// واجهة التطبيق مصممة للهاتف: على الشاشات العريضة (ويندوز والمتصفح) تُعرض في عمود بعرض الهاتف
+/// في منتصف النافذة، ومعها النوافذ المنبثقة والرسائل. على الهاتف لا يتغير شيء.
+class PhoneWidth extends StatelessWidget {
+  const PhoneWidth({super.key, required this.child});
+
+  final Widget child;
+
+  static const double maxWidth = 560;
+
+  @override
+  Widget build(BuildContext context) {
+    final MediaQueryData media = MediaQuery.of(context);
+    if (media.size.width <= maxWidth + 120) return child;
+    final Color background = Theme.of(context).scaffoldBackgroundColor;
+    final Color gutter = Color.alphaBlend(
+      Theme.of(context).brightness == Brightness.dark
+          ? Colors.black.withValues(alpha: 0.35)
+          : Colors.black.withValues(alpha: 0.06),
+      background,
+    );
+    return ColoredBox(
+      color: gutter,
+      child: Center(
+        child: SizedBox(
+          width: maxWidth,
+          child: MediaQuery(
+            data: media.copyWith(size: Size(maxWidth, media.size.height)),
+            child: ClipRect(child: ColoredBox(color: background, child: child)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class MahfaztiApp extends StatelessWidget {
   const MahfaztiApp({super.key, required this.store});
 
@@ -9944,7 +10040,7 @@ class MahfaztiApp extends StatelessWidget {
             builder: (BuildContext appContext, Widget? app) => GestureDetector(
               behavior: HitTestBehavior.translucent,
               onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-              child: app,
+              child: PhoneWidth(child: app ?? const SizedBox.shrink()),
             ),
             home: child,
           );
