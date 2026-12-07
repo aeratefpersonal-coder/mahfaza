@@ -11,6 +11,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' as m;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -21,6 +22,8 @@ part 'src/notes.dart';
 part 'src/tasks.dart';
 part 'src/companies.dart';
 part 'src/desktop_shell.dart';
+part 'src/i18n.dart';
+part 'src/i18n_en.dart';
 
 // -----------------------------------------------------------------------------
 // core/theme.dart
@@ -28,6 +31,9 @@ part 'src/desktop_shell.dart';
 
 /// الخط الأساسي للتطبيق (مضمَّن داخل assets/fonts).
 const String kFontFamily = 'IBMPlexSansArabic';
+
+/// مدة ظهور رسائل التأكيد أسفل الشاشة (مثل «تم حذف العملية»). تنبيهات الميزانية تبقى أطول.
+const Duration kSnackDuration = Duration(seconds: 1);
 
 /// ألوان الهوية: أزرق لازوردي مستوحى من الحُلي المصرية مع لمسة ذهبية.
 class AppColors {
@@ -102,19 +108,20 @@ class AppPalette extends ThemeExtension<AppPalette> {
     warningText: Color(0xFFB54708),
   );
 
+  // الداكن أسود قاتم محايد (لا رمادي مزرق) لراحة العين، مع نصوص بتباين يتجاوز 7:1.
   static const AppPalette dark = AppPalette(
-    background: Color(0xFF0B1020),
-    card: Color(0xFF151B2E),
-    cardBorder: Color(0xFF232B45),
-    textPrimary: Color(0xFFF2F4F7),
-    textSecondary: Color(0xFFB4BCCC),
-    textMuted: Color(0xFF8B95A9),
-    chip: Color(0xFF1D2541),
-    divider: Color(0xFF232B45),
-    keypadKey: Color(0xFF1D2541),
-    shadow: Color(0x33000000),
-    incomeText: Color(0xFF47CD89),
-    expenseText: Color(0xFFF97066),
+    background: Color(0xFF050505),
+    card: Color(0xFF111112),
+    cardBorder: Color(0xFF242426),
+    textPrimary: Color(0xFFF5F5F5),
+    textSecondary: Color(0xFFC7C7CC),
+    textMuted: Color(0xFF9C9CA3),
+    chip: Color(0xFF1B1B1D),
+    divider: Color(0xFF1F1F21),
+    keypadKey: Color(0xFF1B1B1D),
+    shadow: Color(0x66000000),
+    incomeText: Color(0xFF4ADE80),
+    expenseText: Color(0xFFFF7A70),
     warningText: Color(0xFFFDB022),
   );
 
@@ -198,13 +205,20 @@ class AppTheme {
       brightness: brightness,
     ).copyWith(
       primary: primary,
-      onPrimary: isDark ? const Color(0xFF0B1020) : Colors.white,
+      onPrimary: isDark ? const Color(0xFF000000) : Colors.white,
       secondary: AppColors.gold,
       onSecondary: const Color(0xFF2B1D00),
       error: AppColors.expense,
       onError: Colors.white,
       surface: palette.card,
       onSurface: palette.textPrimary,
+      // في الداكن: درجات سوداء محايدة للحوارات والقوائم بدل الأزرق الذي يولّده fromSeed.
+      surfaceContainerLowest: isDark ? const Color(0xFF000000) : null,
+      surfaceContainerLow: isDark ? const Color(0xFF0D0D0E) : null,
+      surfaceContainer: isDark ? const Color(0xFF141415) : null,
+      surfaceContainerHigh: isDark ? const Color(0xFF19191B) : null,
+      surfaceContainerHighest: isDark ? const Color(0xFF222224) : null,
+      surfaceTint: isDark ? Colors.transparent : null,
     );
 
     final ThemeData base = ThemeData(
@@ -220,7 +234,7 @@ class AppTheme {
       extensions: <ThemeExtension<dynamic>>[palette],
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isDark ? const Color(0xFF263052) : const Color(0xFF1D2939),
+        backgroundColor: isDark ? const Color(0xFF1C1C1E) : const Color(0xFF1D2939),
         contentTextStyle: const TextStyle(
           fontFamily: kFontFamily,
           color: Colors.white,
@@ -5055,7 +5069,7 @@ class _CategoryEditorState extends State<_CategoryEditor> {
     if (!ok || !mounted) return;
     store.deleteCategory(c.id);
     Navigator.of(context).pop();
-    messenger.showSnackBar(SnackBar(content: Text('تم حذف تصنيف «${c.name}»')));
+    messenger.showSnackBar(SnackBar(duration: kSnackDuration, persist: false, content: Text('تم حذف تصنيف «${c.name}»')));
   }
 
   @override
@@ -5240,7 +5254,7 @@ class _AccountEditorState extends State<_AccountEditor> {
       return;
     }
     Navigator.of(context).pop();
-    messenger.showSnackBar(SnackBar(content: Text('تم حذف حساب «${a.name}»')));
+    messenger.showSnackBar(SnackBar(duration: kSnackDuration, persist: false, content: Text('تم حذف حساب «${a.name}»')));
   }
 
   @override
@@ -5475,7 +5489,7 @@ void deleteWithUndo(BuildContext context, WalletTransaction tx) {
   if (removed == null) return;
   HapticFeedback.mediumImpact();
   messenger.hideCurrentSnackBar();
-  messenger.showSnackBar(SnackBar(
+  messenger.showSnackBar(SnackBar(duration: kSnackDuration, persist: false, 
     content: const Text('تم حذف العملية'),
     action: SnackBarAction(label: 'تراجع', onPressed: () => store.restoreTransaction(removed)),
   ));
@@ -5491,7 +5505,7 @@ void useTemplateWithFeedback(BuildContext context, QuickTemplate template) {
   final String message =
       'تم تسجيل «${template.title}» بقيمة ${Fmt.money(template.amount, store.currency)}';
   messenger.hideCurrentSnackBar();
-  messenger.showSnackBar(SnackBar(
+  messenger.showSnackBar(SnackBar(duration: kSnackDuration, persist: false, 
     content: Text(alert == null ? message : '$message\n$alert'),
     action: SnackBarAction(label: 'تراجع', onPressed: () => store.deleteTransaction(tx.id)),
   ));
@@ -5537,7 +5551,7 @@ Future<void> showTransactionActions(BuildContext context, WalletTransaction tx) 
         tx.copyWith(id: newId(), date: now, createdAt: now),
       );
       messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(SnackBar(
+      messenger.showSnackBar(SnackBar(duration: kSnackDuration, persist: false, 
         content: Text('تم تسجيل نسخة بقيمة ${Fmt.money(copy.amount, store.currency)}'),
         action: SnackBarAction(label: 'تراجع', onPressed: () => store.deleteTransaction(copy.id)),
       ));
@@ -5553,7 +5567,7 @@ Future<void> showTransactionActions(BuildContext context, WalletTransaction tx) 
       ));
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(
-        const SnackBar(content: Text('تمت إضافة الاختصار إلى الشاشة الرئيسية')),
+        const SnackBar(duration: kSnackDuration, persist: false, content: Text('تمت إضافة الاختصار إلى الشاشة الرئيسية')),
       );
     case 'delete':
       deleteWithUndo(context, tx);
@@ -5617,7 +5631,7 @@ class _SmartEntryBarState extends State<SmartEntryBar> {
     final double? amount = r.amount;
     if (amount == null || amount <= 0) {
       messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(const SnackBar(
+      messenger.showSnackBar(const SnackBar(duration: kSnackDuration, persist: false, 
         content: Text('اكتب المبلغ مع الوصف، مثلاً: «غداء 85» أو «+5000 مرتب»'),
       ));
       return;
@@ -5658,9 +5672,9 @@ class _SmartEntryBarState extends State<SmartEntryBar> {
     final String message = 'تم تسجيل ${tx.type.label} ${Fmt.money(amount, store.currency)} '
         'في «${r.category!.name}» من ${account?.name ?? ''}$day';
     messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(SnackBar(
+    messenger.showSnackBar(SnackBar(persist: false, 
       content: Text(alert == null ? message : '$message\n$alert'),
-      duration: const Duration(seconds: 5),
+      duration: alert == null ? kSnackDuration : const Duration(seconds: 4),
       action: SnackBarAction(
         label: 'تراجع',
         onPressed: () => store.deleteTransaction(tx.id),
@@ -5884,9 +5898,9 @@ Future<void> openTransactionEditor(
   final VoidCallback? undo = result.undo;
   messenger.hideCurrentSnackBar();
   messenger.showSnackBar(
-    SnackBar(
+    SnackBar(persist: false, 
       content: Text(result.alert == null ? result.message : '${result.message}\n${result.alert}'),
-      duration: Duration(seconds: result.alert == null ? 3 : 5),
+      duration: result.alert == null ? kSnackDuration : const Duration(seconds: 4),
       action: undo == null ? null : SnackBarAction(label: 'تراجع', onPressed: undo),
     ),
   );
@@ -6134,9 +6148,9 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       initialDate: _date,
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
-      helpText: 'اختر تاريخ العملية',
-      cancelText: 'إلغاء',
-      confirmText: 'تم',
+      helpText: tr('اختر تاريخ العملية'),
+      cancelText: tr('إلغاء'),
+      confirmText: tr('تم'),
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -6148,9 +6162,9 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     final TimeOfDay? picked = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.fromDateTime(_date),
-      helpText: 'اختر الوقت',
-      cancelText: 'إلغاء',
-      confirmText: 'تم',
+      helpText: tr('اختر الوقت'),
+      cancelText: tr('إلغاء'),
+      confirmText: tr('تم'),
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -6265,9 +6279,9 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       });
       final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
       messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(SnackBar(
+      messenger.showSnackBar(SnackBar(persist: false, 
         content: Text(alert ?? 'تم حفظ $amountText — سجّل العملية التالية'),
-        duration: const Duration(milliseconds: 1800),
+        duration: kSnackDuration,
         action: SnackBarAction(label: 'تراجع', onPressed: undo),
       ));
       return;
@@ -8736,7 +8750,7 @@ class SettingsScreen extends StatelessWidget {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     final Map<String, dynamic> backup = store.toJson()..['workspace'] = context.workspace.toBackup();
     await Clipboard.setData(ClipboardData(text: const JsonEncoder.withIndent('  ').convert(backup)));
-    messenger.showSnackBar(const SnackBar(
+    messenger.showSnackBar(const SnackBar(persist: false, 
       content: Text('تم نسخ نسخة احتياطية كاملة إلى الحافظة. احفظها في ملاحظاتك أو أرسلها لنفسك.'),
       duration: Duration(seconds: 5),
     ));
@@ -8746,7 +8760,7 @@ class SettingsScreen extends StatelessWidget {
     final WalletStore store = context.walletRead;
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     await Clipboard.setData(ClipboardData(text: store.exportCsv()));
-    messenger.showSnackBar(const SnackBar(
+    messenger.showSnackBar(const SnackBar(duration: kSnackDuration, persist: false, 
       content: Text('تم نسخ العمليات بصيغة CSV. الصقها في Excel أو Google Sheets.'),
     ));
   }
@@ -8758,7 +8772,7 @@ class SettingsScreen extends StatelessWidget {
     final String text = data?.text?.trim() ?? '';
     if (!context.mounted) return;
     if (text.isEmpty) {
-      messenger.showSnackBar(const SnackBar(
+      messenger.showSnackBar(const SnackBar(duration: kSnackDuration, persist: false, 
         content: Text('الحافظة فارغة. انسخ نص النسخة الاحتياطية أولاً ثم أعد المحاولة.'),
       ));
       return;
@@ -8778,7 +8792,7 @@ class SettingsScreen extends StatelessWidget {
         if (decoded is Map) context.workspace.restoreBackup(decoded['workspace']);
       } catch (_) {}
     }
-    messenger.showSnackBar(SnackBar(
+    messenger.showSnackBar(SnackBar(duration: kSnackDuration, persist: false, 
       content: Text(
         success ? 'تمت استعادة البيانات بنجاح' : 'النص الموجود في الحافظة ليس نسخة احتياطية صالحة',
       ),
@@ -8799,7 +8813,7 @@ class SettingsScreen extends StatelessWidget {
       if (!ok) return;
     }
     store.loadDemoData();
-    messenger.showSnackBar(const SnackBar(content: Text('تم تحميل بيانات تجريبية لآخر شهرين')));
+    messenger.showSnackBar(const SnackBar(duration: kSnackDuration, persist: false, content: Text('تم تحميل بيانات تجريبية لآخر شهرين')));
   }
 
   Future<void> _reset(BuildContext context) async {
@@ -8814,7 +8828,7 @@ class SettingsScreen extends StatelessWidget {
     );
     if (!ok) return;
     store.resetAll();
-    messenger.showSnackBar(const SnackBar(content: Text('تم مسح كل البيانات')));
+    messenger.showSnackBar(const SnackBar(duration: kSnackDuration, persist: false, content: Text('تم مسح كل البيانات')));
   }
 
   @override
@@ -8908,6 +8922,13 @@ class SettingsScreen extends StatelessWidget {
                 title: 'المظهر',
                 value: _themeLabel(s.themeMode),
                 onTap: () => _pickTheme(context),
+              ),
+              _SettingsTile(
+                icon: Icons.translate_rounded,
+                color: AppSwatches.at(15),
+                title: 'اللغة',
+                value: isEnglish ? 'English' : 'العربية',
+                onTap: () => appLanguage.setEnglish(!isEnglish),
               ),
               _SettingsTile(
                 icon: Icons.monetization_on_rounded,
@@ -10067,7 +10088,7 @@ class MahfaztiApp extends StatelessWidget {
       child: WalletScope(
       store: store,
       child: ListenableBuilder(
-        listenable: store,
+        listenable: Listenable.merge(<Listenable>[store, appLanguage]),
         builder: (BuildContext context, Widget? child) {
           return MaterialApp(
             title: 'حساباتي',
@@ -10075,7 +10096,7 @@ class MahfaztiApp extends StatelessWidget {
             theme: AppTheme.light,
             darkTheme: AppTheme.dark,
             themeMode: store.settings.themeMode,
-            locale: const Locale('ar', 'EG'),
+            locale: appLanguage.locale,
             supportedLocales: const <Locale>[Locale('ar', 'EG'), Locale('en', 'US')],
             localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
               GlobalMaterialLocalizations.delegate,
@@ -10088,7 +10109,8 @@ class MahfaztiApp extends StatelessWidget {
               onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
               child: app ?? const SizedBox.shrink(),
             ),
-            home: child,
+            // تغيير اللغة يعيد بناء الواجهة كلها بنصوصها واتجاهها الجديد.
+            home: KeyedSubtree(key: ValueKey<String>(appLanguage.code), child: child!),
           );
         },
         child: const AppRoot(),
@@ -10107,6 +10129,6 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final WalletStore store = WalletStore(LocalStorage());
   final Workspace workspace = Workspace();
-  await Future.wait(<Future<void>>[store.load(), workspace.load()]);
+  await Future.wait(<Future<void>>[store.load(), workspace.load(), appLanguage.load()]);
   runApp(MahfaztiApp(store: store, workspace: workspace));
 }

@@ -356,9 +356,9 @@ Future<DateTime?> pickTaskDate(BuildContext context, DateTime? initial) {
     initialDate: initial ?? now,
     firstDate: DateTime(now.year - 5),
     lastDate: DateTime(now.year + 10),
-    helpText: 'موعد المهمة',
-    cancelText: 'إلغاء',
-    confirmText: 'تم',
+    helpText: tr('موعد المهمة'),
+    cancelText: tr('إلغاء'),
+    confirmText: tr('تم'),
   );
 }
 
@@ -688,7 +688,7 @@ class _TaskListColumnState extends State<TaskListColumn> {
         if (name != null) store.renameList(list, name);
       case 'clear':
         final int n = store.clearCompleted(list.id);
-        messenger.showSnackBar(SnackBar(content: Text(n == 0 ? 'لا توجد مهام مكتملة' : 'حُذفت المهام المكتملة')));
+        messenger.showSnackBar(SnackBar(duration: kSnackDuration, persist: false, content: Text(n == 0 ? 'لا توجد مهام مكتملة' : 'حُذفت المهام المكتملة')));
       case 'delete':
         final bool ok = await confirmDialog(
           context,
@@ -982,7 +982,7 @@ class _TaskTileState extends State<TaskTile> {
     if (done) {
       final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
       messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(SnackBar(
+      messenger.showSnackBar(SnackBar(duration: kSnackDuration, persist: false, 
         content: const Text('اكتملت المهمة'),
         action: SnackBarAction(label: 'تراجع', onPressed: () => store.setDone(task, false)),
       ));
@@ -994,7 +994,7 @@ class _TaskTileState extends State<TaskTile> {
     final List<TaskItem> removed = store.delete(widget.task);
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(SnackBar(
+    messenger.showSnackBar(SnackBar(duration: kSnackDuration, persist: false, 
       content: const Text('حُذفت المهمة'),
       action: SnackBarAction(label: 'تراجع', onPressed: () => store.restoreTasks(removed)),
     ));

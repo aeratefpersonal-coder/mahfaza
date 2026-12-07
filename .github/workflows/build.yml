@@ -28,6 +28,7 @@ on:
       - '.github/workflows/build.yml'
       - '.github/ios/**'
       - '.github/windows/**'
+      - '.github/icon/**'
 
 permissions:
   contents: write
@@ -114,6 +115,12 @@ jobs:
             curl -fsSL --retry 3 -o "app/assets/fonts/IBMPlexSansArabic-$w.ttf" "$FONT_URL/IBMPlexSansArabic-$w.ttf"
           done
           curl -fsSL --retry 3 -o app/assets/fonts/OFL.txt "$FONT_URL/OFL.txt"
+
+      - name: App icon
+        run: |
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            cp ".github/icon/android-$d.png" "app/android/app/src/main/res/mipmap-$d/ic_launcher.png"
+          done
 
       - name: App name
         run: |
@@ -334,6 +341,17 @@ jobs:
           done
           curl -fsSL --retry 3 -o app/assets/fonts/OFL.txt "$FONT_URL/OFL.txt"
 
+      - name: App icon
+        run: |
+          set -euo pipefail
+          set_dir=app/ios/Runner/Assets.xcassets/AppIcon.appiconset
+          # كل صورة في مجموعة الأيقونات تُستبدل بالأيقونة الجديدة بنفس مقاسها (أيقونة iOS بلا شفافية)
+          for f in "$set_dir"/*.png; do
+            px=$(sips -g pixelWidth "$f" | awk '/pixelWidth/ {print $2}')
+            sips -s format png -z "$px" "$px" .github/icon/icon-square.png --out "$f" >/dev/null
+          done
+          ls -la "$set_dir"
+
       - name: App name, Arabic language and export compliance
         working-directory: app
         run: |
@@ -484,6 +502,9 @@ jobs:
 
       # اسم البرنامج وعنوان النافذة وحجمها. CompanyName وProductName يحددان مجلد البيانات
       # (%APPDATA%\Hesabati\Hesabati): لا يُغيَّران أبداً، وإلا بدا البرنامج بعد التحديث بلا بيانات.
+      - name: App icon
+        run: cp .github/icon/app_icon.ico app/windows/runner/resources/app_icon.ico
+
       - name: App name, window and data folder
         working-directory: app
         run: |

@@ -1150,11 +1150,11 @@ class _EntryRowState extends State<_EntryRow> {
           note: e.note,
           party: e.party,
         ));
-        messenger.showSnackBar(const SnackBar(content: Text('أُضيفت نسخة بتاريخ اليوم')));
+        messenger.showSnackBar(const SnackBar(duration: kSnackDuration, persist: false, content: Text('أُضيفت نسخة بتاريخ اليوم')));
       case 'delete':
         store.deleteEntry(e);
         messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(SnackBar(
+        messenger.showSnackBar(SnackBar(duration: kSnackDuration, persist: false, 
           content: const Text('حُذفت العملية'),
           action: SnackBarAction(label: 'تراجع', onPressed: () => store.restoreEntry(e)),
         ));
@@ -1360,14 +1360,21 @@ class _CategoriesManager extends StatelessWidget {
     final bool wide = MediaQuery.sizeOf(context).width >= kDesktopBreakpoint;
     final Widget expense = _CategoryColumn(company: company, type: TxType.expense, period: period);
     final Widget income = _CategoryColumn(company: company, type: TxType.income, period: period);
+    // قابلة للتمرير بالعجلة وأسهم لوحة المفاتيح وشريط التمرير مهما زاد عدد البنود.
     if (wide) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Expanded(child: expense),
-          const SizedBox(width: 18),
-          Expanded(child: income),
-        ],
+      return _KeyboardScroll(
+        builder: (ScrollController controller) => SingleChildScrollView(
+          controller: controller,
+          padding: const EdgeInsets.only(bottom: 24),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(child: expense),
+              const SizedBox(width: 18),
+              Expanded(child: income),
+            ],
+          ),
+        ),
       );
     }
     return ListView(children: <Widget>[expense, const SizedBox(height: 14), income]);
@@ -1432,7 +1439,7 @@ class _CategoryColumn extends StatelessWidget {
         );
         if (ok) {
           store.deleteCategory(cat);
-          messenger.showSnackBar(SnackBar(content: Text('حُذف بند «${cat.name}»')));
+          messenger.showSnackBar(SnackBar(duration: kSnackDuration, persist: false, content: Text('حُذف بند «${cat.name}»')));
         }
     }
   }
@@ -1568,9 +1575,9 @@ class _CompanyEntryDialogState extends State<CompanyEntryDialog> {
       initialDate: _date,
       firstDate: DateTime(2000),
       lastDate: DateTime(DateTime.now().year + 5),
-      helpText: 'تاريخ العملية',
-      cancelText: 'إلغاء',
-      confirmText: 'تم',
+      helpText: tr('تاريخ العملية'),
+      cancelText: tr('إلغاء'),
+      confirmText: tr('تم'),
     );
     if (d != null && mounted) setState(() => _date = d);
   }
@@ -1639,7 +1646,7 @@ class _CompanyEntryDialogState extends State<CompanyEntryDialog> {
     store.deleteEntry(entry);
     Navigator.of(context).pop();
     messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(SnackBar(
+    messenger.showSnackBar(SnackBar(duration: kSnackDuration, persist: false, 
       content: const Text('حُذفت العملية'),
       action: SnackBarAction(label: 'تراجع', onPressed: () => store.restoreEntry(entry)),
     ));
@@ -1699,6 +1706,7 @@ class _CompanyEntryDialogState extends State<CompanyEntryDialog> {
                   key: ValueKey<String>('cat-${_type.name}-${cats.length}-$selected'),
                   initialValue: selected,
                   isExpanded: true,
+                  menuMaxHeight: 380,
                   decoration: const InputDecoration(labelText: 'البند'),
                   hint: const Text('اختر البند'),
                   items: <DropdownMenuItem<String>>[
@@ -1771,6 +1779,66 @@ class _CompanyEntryDialogState extends State<CompanyEntryDialog> {
             child: const Text('حفظ'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// يجعل المحتوى يتمرّر بأسهم لوحة المفاتيح وPage Up/Down، مع شريط تمرير ظاهر.
+class _KeyboardScroll extends StatefulWidget {
+  const _KeyboardScroll({required this.builder});
+
+  final Widget Function(ScrollController controller) builder;
+
+  @override
+  State<_KeyboardScroll> createState() => _KeyboardScrollState();
+}
+
+class _KeyboardScrollState extends State<_KeyboardScroll> {
+  final ScrollController _controller = ScrollController();
+  final FocusNode _focus = FocusNode(debugLabel: 'categories-scroll');
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _by(double delta) {
+    if (!_controller.hasClients) return;
+    final ScrollPosition p = _controller.position;
+    _controller.animateTo(
+      (p.pixels + delta).clamp(p.minScrollExtent, p.maxScrollExtent),
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final double page = MediaQuery.sizeOf(context).height * 0.8;
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () => _by(60),
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () => _by(-60),
+        const SingleActivator(LogicalKeyboardKey.pageDown): () => _by(page),
+        const SingleActivator(LogicalKeyboardKey.pageUp): () => _by(-page),
+      },
+      child: Focus(
+        focusNode: _focus,
+        autofocus: true,
+        child: Listener(
+          onPointerDown: (_) => _focus.requestFocus(),
+          child: Scrollbar(
+            controller: _controller,
+            thumbVisibility: true,
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+              child: widget.builder(_controller),
+            ),
+          ),
+        ),
       ),
     );
   }

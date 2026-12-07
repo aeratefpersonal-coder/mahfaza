@@ -740,7 +740,7 @@ class _NoteCardState extends State<NoteCard> {
     store.setArchived(note, archive);
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(SnackBar(
+    messenger.showSnackBar(SnackBar(duration: kSnackDuration, persist: false, 
       content: Text(archive ? 'نُقلت الملاحظة إلى الأرشيف' : 'أُعيدت الملاحظة من الأرشيف'),
       action: SnackBarAction(label: 'تراجع', onPressed: () => store.setArchived(note, !archive)),
     ));
@@ -764,7 +764,7 @@ void trashNote(BuildContext context, Note note) {
   store.moveToTrash(note);
   final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
   messenger.hideCurrentSnackBar();
-  messenger.showSnackBar(SnackBar(
+  messenger.showSnackBar(SnackBar(duration: kSnackDuration, persist: false, 
     content: const Text('نُقلت الملاحظة إلى سلة المحذوفات'),
     action: SnackBarAction(label: 'تراجع', onPressed: () => store.restoreFromTrash(note)),
   ));
