@@ -387,9 +387,9 @@ class _NotesPageState extends State<NotesPage> {
                         SliverToBoxAdapter(
                           child: Padding(
                             padding: EdgeInsets.fromLTRB(side, 6, side, 22),
-                            child: const Center(
+                            child: Center(
                               child: ConstrainedBox(
-                                constraints: BoxConstraints(maxWidth: 620),
+                                constraints: const BoxConstraints(maxWidth: 620),
                                 child: NoteComposer(),
                               ),
                             ),
