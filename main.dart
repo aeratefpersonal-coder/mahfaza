@@ -4,6 +4,7 @@
 // الملف يحتوي على التطبيق كاملاً: الألوان، النماذج، التخزين، الشاشات والعناصر.
 // =============================================================================
 
+import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -14,6 +15,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+part 'src/workspace.dart';
+part 'src/notes.dart';
+part 'src/tasks.dart';
+part 'src/companies.dart';
+part 'src/desktop_shell.dart';
 
 // -----------------------------------------------------------------------------
 // core/theme.dart
@@ -5859,10 +5866,10 @@ Future<void> openTransactionEditor(
   RepeatFrequency initialRepeat = RepeatFrequency.none,
 }) async {
   final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-  final EditorResult? result = await Navigator.of(context).push<EditorResult>(
-    MaterialPageRoute<EditorResult>(
-      fullscreenDialog: true,
-      builder: (BuildContext context) => AddTransactionScreen(
+  final EditorResult? result = await showAdaptivePage<EditorResult>(
+    context,
+    width: 600,
+    builder: (BuildContext context) => AddTransactionScreen(
         existing: existing,
         initialType: initialType,
         initialAmount: initialAmount,
@@ -5872,7 +5879,6 @@ Future<void> openTransactionEditor(
         initialDate: initialDate,
         initialRepeat: initialRepeat,
       ),
-    ),
   );
   if (result == null) return;
   final VoidCallback? undo = result.undo;
@@ -8728,7 +8734,8 @@ class SettingsScreen extends StatelessWidget {
   Future<void> _export(BuildContext context) async {
     final WalletStore store = context.walletRead;
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-    await Clipboard.setData(ClipboardData(text: store.exportJson()));
+    final Map<String, dynamic> backup = store.toJson()..['workspace'] = context.workspace.toBackup();
+    await Clipboard.setData(ClipboardData(text: const JsonEncoder.withIndent('  ').convert(backup)));
     messenger.showSnackBar(const SnackBar(
       content: Text('تم نسخ نسخة احتياطية كاملة إلى الحافظة. احفظها في ملاحظاتك أو أرسلها لنفسك.'),
       duration: Duration(seconds: 5),
@@ -8765,6 +8772,12 @@ class SettingsScreen extends StatelessWidget {
     );
     if (!ok) return;
     final bool success = store.importJson(text);
+    if (success && context.mounted) {
+      try {
+        final Object? decoded = jsonDecode(text);
+        if (decoded is Map) context.workspace.restoreBackup(decoded['workspace']);
+      } catch (_) {}
+    }
     messenger.showSnackBar(SnackBar(
       content: Text(
         success ? 'تمت استعادة البيانات بنجاح' : 'النص الموجود في الحافظة ليس نسخة احتياطية صالحة',
@@ -8815,7 +8828,37 @@ class SettingsScreen extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.only(bottom: 120),
         children: <Widget>[
-          const PageTitle(title: 'المزيد', subtitle: 'الحسابات والتصنيفات والتفضيلات'),
+          if (MediaQuery.sizeOf(context).width < kDesktopBreakpoint)
+            const PageTitle(title: 'المزيد', subtitle: 'الحسابات والتصنيفات والتفضيلات')
+          else
+            const PageTitle(title: 'الإعدادات', subtitle: 'المحفظة والتفضيلات والنسخ الاحتياطي'),
+          if (MediaQuery.sizeOf(context).width < kDesktopBreakpoint)
+            _SettingsGroup(
+              title: 'مساحة العمل',
+              children: <Widget>[
+                _SettingsTile(
+                  icon: Icons.lightbulb_rounded,
+                  color: AppSwatches.at(8),
+                  title: 'الملاحظات',
+                  subtitle: 'دوّن أفكارك وقوائمك كما في Google Keep',
+                  onTap: () => _push(context, const MobileSectionPage(child: NotesPage())),
+                ),
+                _SettingsTile(
+                  icon: Icons.task_alt_rounded,
+                  color: AppSwatches.at(14),
+                  title: 'المهام',
+                  subtitle: 'قوائم مهام بمواعيد ومهام فرعية',
+                  onTap: () => _push(context, const MobileSectionPage(child: TasksPage())),
+                ),
+                _SettingsTile(
+                  icon: Icons.business_center_rounded,
+                  color: AppSwatches.at(13),
+                  title: 'حسابات الشركات',
+                  subtitle: 'إيرادات ومصروفات كل شركة ببنودها',
+                  onTap: () => _push(context, const MobileSectionPage(child: CompaniesPage())),
+                ),
+              ],
+            ),
           _SettingsGroup(
             title: 'إدارة البيانات',
             children: <Widget>[
@@ -10012,13 +10055,16 @@ class PhoneWidth extends StatelessWidget {
 }
 
 class MahfaztiApp extends StatelessWidget {
-  const MahfaztiApp({super.key, required this.store});
+  const MahfaztiApp({super.key, required this.store, required this.workspace});
 
   final WalletStore store;
+  final Workspace workspace;
 
   @override
   Widget build(BuildContext context) {
-    return WalletScope(
+    return WorkspaceScope(
+      workspace: workspace,
+      child: WalletScope(
       store: store,
       child: ListenableBuilder(
         listenable: store,
@@ -10040,12 +10086,13 @@ class MahfaztiApp extends StatelessWidget {
             builder: (BuildContext appContext, Widget? app) => GestureDetector(
               behavior: HitTestBehavior.translucent,
               onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-              child: PhoneWidth(child: app ?? const SizedBox.shrink()),
+              child: app ?? const SizedBox.shrink(),
             ),
             home: child,
           );
         },
-        child: const HomeShell(),
+        child: const AppRoot(),
+      ),
       ),
     );
   }
@@ -10059,6 +10106,7 @@ class MahfaztiApp extends StatelessWidget {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final WalletStore store = WalletStore(LocalStorage());
-  await store.load();
-  runApp(MahfaztiApp(store: store));
+  final Workspace workspace = Workspace();
+  await Future.wait(<Future<void>>[store.load(), workspace.load()]);
+  runApp(MahfaztiApp(store: store, workspace: workspace));
 }
