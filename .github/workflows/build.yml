@@ -24,6 +24,7 @@ on:
     branches: [main, master]
     paths:
       - 'main.dart'
+      - 'src/**'
       - '.github/workflows/build.yml'
       - '.github/ios/**'
       - '.github/windows/**'
@@ -105,6 +106,7 @@ jobs:
           flutter --version
           flutter create --org com.mahfazti --project-name mahfazti --platforms=android app
           cp main.dart app/lib/main.dart
+          cp -R src app/lib/src
           rm -rf app/test app/analysis_options.yaml
           printf '%s\n' "$PUBSPEC" > app/pubspec.yaml
           mkdir -p app/assets/fonts
@@ -323,6 +325,7 @@ jobs:
           flutter --version
           flutter create --org com.mahfazti --project-name mahfazti --platforms=ios app
           cp main.dart app/lib/main.dart
+          cp -R src app/lib/src
           rm -rf app/test app/analysis_options.yaml
           printf '%s\n' "$PUBSPEC" > app/pubspec.yaml
           mkdir -p app/assets/fonts
@@ -470,6 +473,7 @@ jobs:
           flutter --version
           flutter create --org com.mahfazti --project-name mahfazti --platforms=windows app
           cp main.dart app/lib/main.dart
+          cp -R src app/lib/src
           rm -rf app/test app/analysis_options.yaml
           printf '%s\n' "$PUBSPEC" > app/pubspec.yaml
           mkdir -p app/assets/fonts
@@ -487,7 +491,10 @@ jobs:
           rc=windows/runner/Runner.rc
           sed -i 's/set(BINARY_NAME "mahfazti")/set(BINARY_NAME "Hesabati")/' windows/CMakeLists.txt
           sed -i 's/window.Create(L"mahfazti"/window.Create(L"\\u062D\\u0633\\u0627\\u0628\\u0627\\u062A\\u064A"/' "$main"
-          sed -i 's/Win32Window::Size size(1280, 720);/Win32Window::Size size(560, 680);/' "$main"
+          sed -i 's/Win32Window::Size size(1280, 720);/Win32Window::Size size(1280, 800);/' "$main"
+          # واجهة الكمبيوتر تعمل بملء الشاشة: النافذة تُفتح مكبّرة
+          sed -i 's/ShowWindow(window_handle_, SW_SHOWNORMAL);/ShowWindow(window_handle_, SW_SHOWMAXIMIZED);/' windows/runner/win32_window.cpp
+          grep -n 'ShowWindow' windows/runner/win32_window.cpp
           for key in CompanyName FileDescription InternalName ProductName LegalCopyright; do
             sed -i "s/\"$key\", \"[^\"]*\"/\"$key\", \"Hesabati\"/" "$rc"
           done
@@ -498,7 +505,8 @@ jobs:
           grep -n 'VALUE "' "$rc"
           grep -q 'set(BINARY_NAME "Hesabati")' windows/CMakeLists.txt
           grep -qF 'window.Create(L"\u062D' "$main"
-          grep -qF 'size(560, 680)' "$main"
+          grep -qF 'size(1280, 800)' "$main"
+          grep -qF 'SW_SHOWMAXIMIZED' windows/runner/win32_window.cpp
           grep -q '"CompanyName", "Hesabati"' "$rc"
           grep -q '"ProductName", "Hesabati"' "$rc"
           grep -q '"OriginalFilename", "Hesabati.exe"' "$rc"
