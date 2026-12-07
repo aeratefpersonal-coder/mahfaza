@@ -31,6 +31,7 @@ SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayName=حساباتي
 UninstallDisplayIcon={app}\Hesabati.exe
+SetupIconFile=..\icon\app_icon.ico
 CloseApplications=yes
 
 [Languages]

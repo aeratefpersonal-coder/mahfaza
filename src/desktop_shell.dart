@@ -246,17 +246,65 @@ class _Sidebar extends StatelessWidget {
               Divider(height: 1, color: palette.divider, indent: 14, endIndent: 14),
               const SizedBox(height: 8),
               item(DeskSection.settings, 5),
-              _SidebarItem(
-                info: _SectionInfo(
-                  dark ? 'المظهر الفاتح' : 'المظهر الداكن',
-                  dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-                  dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-                  palette.textMuted,
+              if (collapsed) ...<Widget>[
+                _SidebarItem(
+                  info: _SectionInfo(
+                    isEnglish ? 'العربية' : 'English',
+                    Icons.translate_rounded,
+                    Icons.translate_rounded,
+                    palette.textMuted,
+                  ),
+                  selected: false,
+                  collapsed: true,
+                  onTap: () => appLanguage.setEnglish(!isEnglish),
                 ),
-                selected: false,
-                collapsed: collapsed,
-                onTap: () => context.walletRead.setThemeMode(dark ? ThemeMode.light : ThemeMode.dark),
-              ),
+                _SidebarItem(
+                  info: _SectionInfo(
+                    dark ? 'فاتح' : 'داكن',
+                    dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+                    dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+                    palette.textMuted,
+                  ),
+                  selected: false,
+                  collapsed: true,
+                  onTap: () => context.walletRead.setThemeMode(dark ? ThemeMode.light : ThemeMode.dark),
+                ),
+              ] else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Tooltip(
+                        message: 'اللغة',
+                        waitDuration: const Duration(milliseconds: 600),
+                        child: DualToggle(
+                          first: 'عربي',
+                          second: 'English',
+                          firstIcon: Icons.translate_rounded,
+                          secondIcon: Icons.language_rounded,
+                          secondSelected: isEnglish,
+                          translate: false,
+                          onChanged: appLanguage.setEnglish,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Tooltip(
+                        message: 'المظهر',
+                        waitDuration: const Duration(milliseconds: 600),
+                        child: DualToggle(
+                          first: 'فاتح',
+                          second: 'داكن',
+                          firstIcon: Icons.light_mode_outlined,
+                          secondIcon: Icons.dark_mode_outlined,
+                          secondSelected: dark,
+                          onChanged: (bool toDark) =>
+                              context.walletRead.setThemeMode(toDark ? ThemeMode.dark : ThemeMode.light),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               _SidebarItem(
                 info: _SectionInfo(
                   collapsed ? 'توسيع الشريط' : 'طيّ الشريط',
