@@ -1,5 +1,7 @@
-# يبني تطبيق «حساباتي» لأندرويد (APK) تلقائيًا عند كل تعديل، وللآيفون (IPA) عند الطلب، وينشر الملفات في صفحة Releases.
-# للتشغيل اليدوي: Actions ← Build Hesabati ← Run workflow، ثم اختر android أو ios أو both.
+# يبني تطبيق «حساباتي» لأندرويد (APK) ولويندوز (برنامج تثبيت) تلقائيًا عند كل تعديل، وللآيفون (IPA) عند الطلب،
+# وينشر الملفات في صفحة Releases. الإصدارات تُنشر من main وحده؛ تشغيل الملف على فرع آخر يبني ويختبر فقط.
+# للتشغيل اليدوي: Actions ← Build Hesabati ← Run workflow، ثم اختر المنصة
+# (both = أندرويد وآيفون، all = أندرويد وآيفون وويندوز).
 
 name: Build Hesabati
 
@@ -13,7 +15,9 @@ on:
         options:
           - android
           - ios
+          - windows
           - both
+          - all
   push:
     branches: [main, master]
     paths:
@@ -66,7 +70,7 @@ env:
 jobs:
   android:
     name: Android (APK)
-    if: ${{ inputs.platform != 'ios' }}
+    if: ${{ inputs.platform != 'ios' && inputs.platform != 'windows' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -188,7 +192,7 @@ jobs:
   ios:
     name: iPhone (IPA)
     # The repo is private and macOS minutes count 10x, so iPhone builds run only on request.
-    if: ${{ inputs.platform == 'ios' || inputs.platform == 'both' }}
+    if: ${{ inputs.platform == 'ios' || inputs.platform == 'both' || inputs.platform == 'all' }}
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -252,10 +256,105 @@ jobs:
           path: app/Hesabati.ipa
           retention-days: 3
 
+  windows:
+    name: Windows (installer)
+    if: ${{ github.event_name == 'push' || inputs.platform == 'windows' || inputs.platform == 'all' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Check main.dart
+        run: |
+          if [ ! -f main.dart ]; then
+            echo "::error::main.dart not found in the repository root. Upload it first."
+            exit 1
+          fi
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Prepare project
+        run: |
+          flutter --version
+          flutter create --org com.mahfazti --project-name mahfazti --platforms=windows app
+          cp main.dart app/lib/main.dart
+          rm -rf app/test app/analysis_options.yaml
+          printf '%s\n' "$PUBSPEC" > app/pubspec.yaml
+          mkdir -p app/assets/fonts
+          for w in Regular Medium SemiBold Bold; do
+            curl -fsSL --retry 3 -o "app/assets/fonts/IBMPlexSansArabic-$w.ttf" "$FONT_URL/IBMPlexSansArabic-$w.ttf"
+          done
+          curl -fsSL --retry 3 -o app/assets/fonts/OFL.txt "$FONT_URL/OFL.txt"
+
+      # اسم البرنامج وعنوان النافذة وحجمها. CompanyName وProductName يحددان مجلد البيانات
+      # (%APPDATA%\Hesabati\Hesabati): لا يُغيَّران أبداً، وإلا بدا البرنامج بعد التحديث بلا بيانات.
+      - name: App name, window and data folder
+        working-directory: app
+        run: |
+          main=windows/runner/main.cpp
+          rc=windows/runner/Runner.rc
+          sed -i 's/set(BINARY_NAME "mahfazti")/set(BINARY_NAME "Hesabati")/' windows/CMakeLists.txt
+          sed -i 's/window.Create(L"mahfazti"/window.Create(L"\\u062D\\u0633\\u0627\\u0628\\u0627\\u062A\\u064A"/' "$main"
+          sed -i 's/Win32Window::Size size(1280, 720);/Win32Window::Size size(560, 680);/' "$main"
+          for key in CompanyName FileDescription InternalName ProductName LegalCopyright; do
+            sed -i "s/\"$key\", \"[^\"]*\"/\"$key\", \"Hesabati\"/" "$rc"
+          done
+          sed -i 's/"OriginalFilename", "[^"]*"/"OriginalFilename", "Hesabati.exe"/' "$rc"
+          # الأسطر بعد التعديل تُطبع أولاً، فيظهر في السجل سبب أي فحص يفشل بعدها
+          grep -n 'BINARY_NAME' windows/CMakeLists.txt
+          grep -n 'window.Create\|Size size' "$main"
+          grep -n 'VALUE "' "$rc"
+          grep -q 'set(BINARY_NAME "Hesabati")' windows/CMakeLists.txt
+          grep -qF 'window.Create(L"\u062D' "$main"
+          grep -qF 'size(560, 680)' "$main"
+          grep -q '"CompanyName", "Hesabati"' "$rc"
+          grep -q '"ProductName", "Hesabati"' "$rc"
+          grep -q '"OriginalFilename", "Hesabati.exe"' "$rc"
+
+      - name: Build Windows
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build windows --release \
+            --build-name="1.0.$GITHUB_RUN_NUMBER" --build-number="$GITHUB_RUN_NUMBER"
+          rel=build/windows/x64/runner/Release
+          test -f "$rel/Hesabati.exe"
+          # مكتبات Visual C++ بجانب البرنامج، حتى يعمل على أي جهاز دون تثبيت إضافي
+          for dll in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do
+            cp "/c/Windows/System32/$dll" "$rel/"
+          done
+          ls -l "$rel"
+
+      - name: Package installer
+        working-directory: app
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          if (-not (Test-Path $iscc)) { throw 'Inno Setup was not found.' }
+          $release = Join-Path $PWD 'build\windows\x64\runner\Release'
+          & $iscc "/DAppVersion=1.0.$env:GITHUB_RUN_NUMBER" "/DSourceDir=$release" "/O$PWD" `
+            (Join-Path $env:GITHUB_WORKSPACE '.github\windows\hesabati.iss')
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          Get-Item Hesabati-Setup.exe | Format-List Name, Length
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: Hesabati-Windows
+          path: app/Hesabati-Setup.exe
+          retention-days: 3
+
   release:
     name: Publish release
-    needs: [android, ios]
-    if: ${{ !cancelled() && (needs.android.result == 'success' || needs.ios.result == 'success') }}
+    needs: [android, ios, windows]
+    # الإصدارات من main وحده؛ تشغيل الملف على فرع آخر يكتفي بالبناء (والملفات في Artifacts)
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && (needs.android.result == 'success' || needs.ios.result == 'success' || needs.windows.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -274,6 +373,7 @@ jobs:
           NOTES: |
             أندرويد: حمّل ملف Hesabati.apk على الهاتف وافتحه لتثبيته، والتحديث يُثبَّت فوق النسخة السابقة مع الاحتفاظ ببياناتك.
             آيفون: ثبّت ملف Hesabati.ipa باستخدام Sideloadly وحساب Apple ID.
+            ويندوز: حمّل Hesabati-Setup.exe وشغّله. إذا ظهرت رسالة «Windows protected your PC» فاضغط More info ثم Run anyway. التحديث يُثبَّت فوق السابق مع الاحتفاظ ببياناتك.
         run: |
           ls -lh dist
           extra=()
