@@ -15,6 +15,8 @@ import 'package:flutter/material.dart' as m;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:crypto/crypto.dart' show Hmac, sha256;
+import 'package:local_auth/local_auth.dart' show LocalAuthentication;
 import 'package:shared_preferences/shared_preferences.dart';
 
 part 'src/workspace.dart';
@@ -24,6 +26,7 @@ part 'src/companies.dart';
 part 'src/desktop_shell.dart';
 part 'src/i18n.dart';
 part 'src/i18n_en.dart';
+part 'src/lock.dart';
 
 // -----------------------------------------------------------------------------
 // core/theme.dart
@@ -8958,6 +8961,7 @@ class SettingsScreen extends StatelessWidget {
               ),
             ],
           ),
+          const LockSettingsGroup(),
           _SettingsGroup(
             title: 'النسخ الاحتياطي والبيانات',
             children: <Widget>[
@@ -10107,7 +10111,7 @@ class MahfaztiApp extends StatelessWidget {
             builder: (BuildContext appContext, Widget? app) => GestureDetector(
               behavior: HitTestBehavior.translucent,
               onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-              child: app ?? const SizedBox.shrink(),
+              child: LockGate(child: app ?? const SizedBox.shrink()),
             ),
             // تغيير اللغة يعيد بناء الواجهة كلها بنصوصها واتجاهها الجديد.
             home: KeyedSubtree(key: ValueKey<String>(appLanguage.code), child: child!),
@@ -10129,6 +10133,6 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final WalletStore store = WalletStore(LocalStorage());
   final Workspace workspace = Workspace();
-  await Future.wait(<Future<void>>[store.load(), workspace.load(), appLanguage.load()]);
+  await Future.wait(<Future<void>>[store.load(), workspace.load(), appLanguage.load(), appLock.load()]);
   runApp(MahfaztiApp(store: store, workspace: workspace));
 }

@@ -173,7 +173,7 @@ class _Sidebar extends StatelessWidget {
       width: collapsed ? 78 : 258,
       color: palette.card,
       child: StoreBuilder(
-        stores: <Listenable>[ws.notes, ws.tasks, ws.companies],
+        stores: <Listenable>[ws.notes, ws.tasks, ws.companies, appLock],
         builder: (BuildContext context) {
           String? badge(DeskSection s) {
             final int n = switch (s) {
@@ -246,6 +246,14 @@ class _Sidebar extends StatelessWidget {
               Divider(height: 1, color: palette.divider, indent: 14, endIndent: 14),
               const SizedBox(height: 8),
               item(DeskSection.settings, 5),
+              if (appLock.enabled)
+                _SidebarItem(
+                  info: _SectionInfo('قفل الآن', Icons.lock_outline_rounded, Icons.lock_rounded, palette.textMuted),
+                  selected: false,
+                  collapsed: collapsed,
+                  shortcut: 'Ctrl+L',
+                  onTap: appLock.lockNow,
+                ),
               if (collapsed) ...<Widget>[
                 _SidebarItem(
                   info: _SectionInfo(
