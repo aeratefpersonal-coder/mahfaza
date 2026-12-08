@@ -7,7 +7,9 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:io' as io;
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -16,7 +18,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:crypto/crypto.dart' show Hmac, sha256;
+import 'package:file_picker/file_picker.dart' show FilePicker, FileType, PlatformFile;
 import 'package:local_auth/local_auth.dart' show LocalAuthentication;
+import 'package:path_provider/path_provider.dart' show getApplicationSupportDirectory;
 import 'package:shared_preferences/shared_preferences.dart';
 
 part 'src/workspace.dart';
@@ -27,6 +31,7 @@ part 'src/desktop_shell.dart';
 part 'src/i18n.dart';
 part 'src/i18n_en.dart';
 part 'src/lock.dart';
+part 'src/backgrounds.dart';
 
 // -----------------------------------------------------------------------------
 // core/theme.dart
@@ -8962,6 +8967,7 @@ class SettingsScreen extends StatelessWidget {
             ],
           ),
           const LockSettingsGroup(),
+          if (MediaQuery.sizeOf(context).width >= kDesktopBreakpoint) const BackgroundSettingsGroup(),
           _SettingsGroup(
             title: 'النسخ الاحتياطي والبيانات',
             children: <Widget>[
@@ -10133,6 +10139,6 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final WalletStore store = WalletStore(LocalStorage());
   final Workspace workspace = Workspace();
-  await Future.wait(<Future<void>>[store.load(), workspace.load(), appLanguage.load(), appLock.load()]);
+  await Future.wait(<Future<void>>[store.load(), workspace.load(), appLanguage.load(), appLock.load(), appBackgrounds.load()]);
   runApp(MahfaztiApp(store: store, workspace: workspace));
 }
