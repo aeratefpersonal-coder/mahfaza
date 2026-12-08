@@ -105,7 +105,7 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
     try {
       return await LocalAuthentication().authenticate(
         localizedReason: tr(reason),
-        options: const AuthenticationOptions(stickyAuth: true),
+        persistAcrossBackgrounding: true,
       );
     } catch (e) {
       debugPrint('Hesabati: device auth failed: $e');
