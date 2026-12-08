@@ -516,6 +516,10 @@ jobs:
           main=windows/runner/main.cpp
           rc=windows/runner/Runner.rc
           sed -i 's/set(BINARY_NAME "mahfazti")/set(BINARY_NAME "Hesabati")/' windows/CMakeLists.txt
+          # إضافة Windows Hello (local_auth_windows) تستخدم coroutines القديمة التي يرفضها Visual Studio الحديث دون هذا التعريف
+          sed -i 's|^include(flutter/generated_plugins.cmake)|add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)\ninclude(flutter/generated_plugins.cmake)|' windows/CMakeLists.txt
+          grep -n -B1 'generated_plugins.cmake' windows/CMakeLists.txt
+          grep -q '_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS' windows/CMakeLists.txt
           sed -i 's/window.Create(L"mahfazti"/window.Create(L"\\u062D\\u0633\\u0627\\u0628\\u0627\\u062A\\u064A"/' "$main"
           sed -i 's/Win32Window::Size size(1280, 720);/Win32Window::Size size(1280, 800);/' "$main"
           # واجهة الكمبيوتر تعمل بملء الشاشة: النافذة تُفتح مكبّرة
