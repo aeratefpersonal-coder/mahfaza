@@ -60,6 +60,8 @@ env:
       shared_preferences: ^2.3.2
       crypto: ^3.0.6
       local_auth: ^3.0.2
+      file_picker: ^13.6.0
+      path_provider: ^2.1.5
 
     flutter:
       uses-material-design: true

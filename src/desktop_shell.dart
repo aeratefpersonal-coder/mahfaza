@@ -126,16 +126,19 @@ class _DesktopShellState extends State<DesktopShell> with WidgetsBindingObserver
                   index: _section.index,
                   children: <Widget>[
                     for (final DeskSection s in DeskSection.values)
-                      HeroControllerScope.none(
+                      SectionBackdrop(
+                        section: s,
+                        child: HeroControllerScope.none(
                         child: Navigator(
                           key: _navigators[s],
                           onGenerateRoute: (RouteSettings settings) => MaterialPageRoute<void>(
                             settings: settings,
                             builder: (BuildContext context) => Material(
-                              color: Theme.of(context).scaffoldBackgroundColor,
+                              type: MaterialType.transparency,
                               child: _page(s),
                             ),
                           ),
+                        ),
                         ),
                       ),
                   ],
@@ -313,6 +316,12 @@ class _Sidebar extends StatelessWidget {
                     ],
                   ),
                 ),
+              _SidebarItem(
+                info: _SectionInfo('خلفية هذا القسم', Icons.wallpaper_rounded, Icons.wallpaper_rounded, palette.textMuted),
+                selected: false,
+                collapsed: collapsed,
+                onTap: () => showBackgroundEditor(context, selected),
+              ),
               _SidebarItem(
                 info: _SectionInfo(
                   collapsed ? 'توسيع الشريط' : 'طيّ الشريط',
