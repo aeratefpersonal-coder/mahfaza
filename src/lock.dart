@@ -38,7 +38,7 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
       final String? raw = prefs.getString(_key);
       if (raw != null && raw.isNotEmpty) {
         final Object? decoded = jsonDecode(raw);
-        if (decoded is Map && decoded['hash'] is String && decoded['salt'] is String) {
+        if (decoded is Map && (decoded['hash'] is String || decoded['mode'] == 'device')) {
           _record = Map<String, dynamic>.from(decoded);
         }
       }
@@ -80,14 +80,90 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
   static String _normalizeRecovery(String code) =>
       Fmt.normalizeDigits(code).toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
 
-  /// يفعّل القفل أو يغيّر كلمة المرور. يعيد رمز الاسترداد الجديد ليحفظه المستخدم.
-  Future<String> setPassword(String password) async {
+  /// قفل الجهاز نفسه: Windows Hello على الكمبيوتر، وFace ID أو البصمة على الهاتف.
+  bool get deviceMode => _record?['mode'] == 'device';
+
+  static String get deviceAuthName => switch (defaultTargetPlatform) {
+        TargetPlatform.windows => 'Windows Hello',
+        TargetPlatform.iOS => 'Face ID',
+        TargetPlatform.macOS => 'Touch ID',
+        _ => 'بصمة الجهاز',
+      };
+
+  static Future<bool> deviceSupported() async {
+    if (kIsWeb) return false;
+    try {
+      return await LocalAuthentication().isDeviceSupported();
+    } catch (e) {
+      debugPrint('Hesabati: device auth unavailable: $e');
+      return false;
+    }
+  }
+
+  /// يطلب من النظام التحقق من صاحب الجهاز (وجه، بصمة، أو رمز PIN الخاص بالجهاز).
+  static Future<bool> authenticateDevice(String reason) async {
+    try {
+      return await LocalAuthentication().authenticate(
+        localizedReason: tr(reason),
+        options: const AuthenticationOptions(stickyAuth: true),
+      );
+    } catch (e) {
+      debugPrint('Hesabati: device auth failed: $e');
+      return false;
+    }
+  }
+
+  bool _deviceBusy = false;
+
+  Future<bool> unlockWithDevice() async {
+    if (_deviceBusy || !locked) return false;
+    _deviceBusy = true;
+    final bool ok = await authenticateDevice('افتح حساباتي');
+    _deviceBusy = false;
+    if (ok) {
+      _failures = 0;
+      _blockedUntil = null;
+      _locked = false;
+      _restartIdle();
+      notifyListeners();
+    }
+    return ok;
+  }
+
+  static String _newRecovery() {
     const String alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final math.Random r = math.Random.secure();
-    final String recovery = List<String>.generate(12, (_) => alphabet[r.nextInt(alphabet.length)]).join();
+    return List<String>.generate(12, (_) => alphabet[r.nextInt(alphabet.length)]).join();
+  }
+
+  static String _formatRecovery(String c) => '${c.substring(0, 4)}-${c.substring(4, 8)}-${c.substring(8)}';
+
+  /// يفعّل القفل بـ Windows Hello / Face ID. يعيد رمز استرداد لحالة تعطل التحقق على الجهاز.
+  Future<String> enableDevice() async {
+    final String recovery = _newRecovery();
+    final String recoverySalt = _randomBase64(16);
+    _record = <String, dynamic>{
+      'mode': 'device',
+      'iterations': _iterations,
+      'recoverySalt': recoverySalt,
+      'recoveryHash': await compute(_hashArgs, <Object>[recovery, recoverySalt, _iterations]),
+    };
+    _locked = false;
+    _failures = 0;
+    _blockedUntil = null;
+    await _save();
+    _restartIdle();
+    notifyListeners();
+    return _formatRecovery(recovery);
+  }
+
+  /// يفعّل القفل أو يغيّر كلمة المرور. يعيد رمز الاسترداد الجديد ليحفظه المستخدم.
+  Future<String> setPassword(String password) async {
+    final String recovery = _newRecovery();
     final String salt = _randomBase64(16);
     final String recoverySalt = _randomBase64(16);
     _record = <String, dynamic>{
+      'mode': 'password',
       'salt': salt,
       'iterations': _iterations,
       'hash': await compute(_hashArgs, <Object>[password, salt, _iterations]),
@@ -100,7 +176,7 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
     await _save();
     _restartIdle();
     notifyListeners();
-    return '${recovery.substring(0, 4)}-${recovery.substring(4, 8)}-${recovery.substring(8)}';
+    return _formatRecovery(recovery);
   }
 
   static String _hashArgs(List<Object> a) => _pbkdf2(a[0] as String, a[1] as String, a[2] as int);
@@ -299,9 +375,15 @@ class _LockScreenState extends State<LockScreen> {
   String? _error;
   Timer? _ticker;
 
+  Future<void> _device() async {
+    final bool ok = await appLock.unlockWithDevice();
+    if (!ok && mounted) setState(() => _error = 'لم يتم التحقق. حاول مرة أخرى');
+  }
+
   @override
   void initState() {
     super.initState();
+    if (appLock.deviceMode) WidgetsBinding.instance.addPostFrameCallback((_) => _device());
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && appLock.waitRemaining > Duration.zero) setState(() {});
     });
@@ -438,8 +520,29 @@ class _LockScreenState extends State<LockScreen> {
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: palette.textPrimary)),
                   const SizedBox(height: 4),
-                  Text('البرنامج مقفل. أدخل كلمة المرور للمتابعة',
+                  Text(
+                      appLock.deviceMode
+                          ? '${tr('البرنامج مقفل. افتحه بـ')} ${AppLock.deviceAuthName}'
+                          : 'البرنامج مقفل. أدخل كلمة المرور للمتابعة',
                       textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: palette.textMuted)),
+                  if (appLock.deviceMode) ...<Widget>[
+                    const SizedBox(height: 26),
+                    FilledButton.icon(
+                      onPressed: _device,
+                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+                      icon: Icon(defaultTargetPlatform == TargetPlatform.windows
+                          ? Icons.face_retouching_natural_rounded
+                          : Icons.fingerprint_rounded),
+                      label: Text('${tr('فتح بـ')} ${AppLock.deviceAuthName}'),
+                    ),
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Text(_error!,
+                            textAlign: TextAlign.center, style: TextStyle(color: palette.expenseText, fontSize: 13)),
+                      ),
+                    const SizedBox(height: 8),
+                  ] else ...<Widget>[
                   const SizedBox(height: 26),
                   TextField(
                     controller: _password,
@@ -472,7 +575,13 @@ class _LockScreenState extends State<LockScreen> {
                     label: const Text('فتح'),
                   ),
                   const SizedBox(height: 8),
-                  TextButton(onPressed: _forgot, child: const Text('نسيت كلمة المرور؟')),
+                  ],
+                  TextButton(
+                    onPressed: _forgot,
+                    child: Text(appLock.deviceMode
+                        ? '${tr('لا يعمل')} ${AppLock.deviceAuthName}${tr('؟ استخدم رمز الاسترداد')}'
+                        : 'نسيت كلمة المرور؟'),
+                  ),
                 ],
               ),
             ),
@@ -664,11 +773,53 @@ Future<void> showRecoveryCode(BuildContext context, String code) {
   );
 }
 
+/// يعرض طريقتي القفل: قفل الجهاز (موصى به) أو كلمة مرور خاصة بالبرنامج.
+Future<bool?> _chooseDeviceLock(BuildContext context) {
+  final String name = AppLock.deviceAuthName;
+  return showDialog<bool>(
+    context: context,
+    builder: (BuildContext dialogContext) => SimpleDialog(
+      title: const Text('طريقة فتح البرنامج'),
+      children: <Widget>[
+        SimpleDialogOption(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: ListTile(
+            leading: const Icon(Icons.fingerprint_rounded, size: 30),
+            title: Text('$name ${tr('(موصى به)')}'),
+            subtitle: const Text('بالوجه أو البصمة أو رمز PIN الخاص بالجهاز، بدون كلمة مرور جديدة تحفظها'),
+          ),
+        ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const ListTile(
+            leading: Icon(Icons.password_rounded, size: 30),
+            title: Text('كلمة مرور خاصة بالبرنامج'),
+            subtitle: Text('تكتبها في كل مرة تفتح فيها البرنامج'),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 Future<void> enableAppLock(BuildContext context) async {
   final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-  final String? password = await askNewPassword(context);
-  if (password == null || !context.mounted) return;
-  final String code = await appLock.setPassword(password);
+  String code;
+  final bool device = await AppLock.deviceSupported();
+  if (!context.mounted) return;
+  final bool? useDevice = device ? await _chooseDeviceLock(context) : false;
+  if (useDevice == null || !context.mounted) return;
+  if (useDevice) {
+    if (!await AppLock.authenticateDevice('تأكيد تفعيل قفل حساباتي')) {
+      messenger.showSnackBar(const SnackBar(duration: Duration(seconds: 3), persist: false, content: Text('لم يتم التحقق، فلم يُفعَّل القفل')));
+      return;
+    }
+    code = await appLock.enableDevice();
+  } else {
+    final String? password = await askNewPassword(context);
+    if (password == null || !context.mounted) return;
+    code = await appLock.setPassword(password);
+  }
   if (!context.mounted) return;
   await showRecoveryCode(context, code);
   messenger.showSnackBar(const SnackBar(
@@ -678,15 +829,20 @@ Future<void> enableAppLock(BuildContext context) async {
   ));
 }
 
+/// يتحقق من صاحب البرنامج بطريقة القفل الحالية.
+Future<bool> _confirmOwner(BuildContext context, String title) => appLock.deviceMode
+    ? AppLock.authenticateDevice(title)
+    : confirmCurrentPassword(context, title: title);
+
 Future<void> changeAppLockPassword(BuildContext context) async {
-  if (!await confirmCurrentPassword(context, title: 'تغيير كلمة المرور')) return;
+  if (!await _confirmOwner(context, 'تغيير طريقة القفل')) return;
   if (!context.mounted) return;
   await enableAppLock(context);
 }
 
 Future<void> disableAppLock(BuildContext context) async {
   final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-  if (!await confirmCurrentPassword(context, title: 'إلغاء قفل البرنامج')) return;
+  if (!await _confirmOwner(context, 'إلغاء قفل البرنامج')) return;
   await appLock.disable();
   messenger.showSnackBar(const SnackBar(duration: kSnackDuration, persist: false, content: Text('أُلغي قفل البرنامج')));
 }
@@ -707,8 +863,10 @@ class LockSettingsGroup extends StatelessWidget {
             _SettingsTile(
               icon: Icons.lock_rounded,
               color: AppSwatches.at(0),
-              title: 'قفل البرنامج بكلمة مرور',
-              subtitle: on ? 'يُطلب عند الفتح وبعد 10 دقائق بلا استخدام' : 'لا يفتح أحد البرنامج إلا بكلمة المرور',
+              title: 'قفل البرنامج',
+              subtitle: on
+                  ? '${appLock.deviceMode ? AppLock.deviceAuthName : tr('كلمة مرور')} · ${tr('يُطلب عند الفتح وبعد 10 دقائق بلا استخدام')}'
+                  : '${tr('لا يفتح أحد البرنامج إلا بـ')} ${AppLock.deviceAuthName} ${tr('أو كلمة مرور')}',
               trailing: Switch(
                 value: on,
                 onChanged: (bool v) => v ? enableAppLock(context) : disableAppLock(context),
@@ -719,8 +877,8 @@ class LockSettingsGroup extends StatelessWidget {
               _SettingsTile(
                 icon: Icons.password_rounded,
                 color: AppSwatches.at(5),
-                title: 'تغيير كلمة المرور',
-                subtitle: 'ويُصدر رمز استرداد جديد',
+                title: 'تغيير طريقة القفل',
+                subtitle: 'أو كلمة المرور، ويُصدر رمز استرداد جديد',
                 onTap: () => changeAppLockPassword(context),
               ),
               _SettingsTile(

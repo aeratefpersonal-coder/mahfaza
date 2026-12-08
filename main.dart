@@ -16,6 +16,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:crypto/crypto.dart' show Hmac, sha256;
+import 'package:local_auth/local_auth.dart' show AuthenticationOptions, LocalAuthentication;
 import 'package:shared_preferences/shared_preferences.dart';
 
 part 'src/workspace.dart';
