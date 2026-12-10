@@ -368,3 +368,45 @@ class BackgroundSettingsGroup extends StatelessWidget {
     );
   }
 }
+
+// -----------------------------------------------------------------------------
+// صور خلفية للملاحظات والجداول
+// -----------------------------------------------------------------------------
+
+/// يفتح نافذة اختيار صورة من الكمبيوتر وينسخها إلى مجلد [folder] داخل بيانات البرنامج.
+Future<String?> pickImageToAppFolder(String folder, String prefix) async {
+  try {
+    final List<PlatformFile> files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const <String>['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'],
+    );
+    final String? source = files.isEmpty ? null : files.first.path;
+    if (source == null) return null;
+    final io.Directory base = await getApplicationSupportDirectory();
+    final String sep = io.Platform.pathSeparator;
+    final io.Directory dir = io.Directory('${base.path}$sep$folder');
+    if (!dir.existsSync()) await dir.create(recursive: true);
+    final String ext = source.contains('.') ? source.substring(source.lastIndexOf('.')).toLowerCase() : '.jpg';
+    final String target = '${dir.path}$sep${prefix}_${DateTime.now().millisecondsSinceEpoch}$ext';
+    await io.File(source).copy(target);
+    return target;
+  } catch (e) {
+    debugPrint('Hesabati: failed to pick image: $e');
+    return null;
+  }
+}
+
+void deleteAppImage(String? path) {
+  if (path == null) return;
+  AppBackgrounds._deleteQuietly(path);
+}
+
+/// صورة خلفية مغطاة بطبقة من [scrim] حتى يبقى الكلام واضحاً.
+DecorationImage? appImageDecoration(String? path, Color scrim) {
+  if (path == null || !io.File(path).existsSync()) return null;
+  return DecorationImage(
+    image: ResizeImage(FileImage(io.File(path)), width: 1600, policy: ResizeImagePolicy.fit),
+    fit: BoxFit.cover,
+    colorFilter: ColorFilter.mode(scrim, BlendMode.srcOver),
+  );
+}

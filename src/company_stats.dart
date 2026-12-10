@@ -315,7 +315,7 @@ class _CompanyStatsViewState extends State<CompanyStatsView> {
                 SizedBox(
                   height: 190,
                   child: CustomPaint(
-                    painter: _DonutPainter(
+                    painter: _CompanyDonutPainter(
                       values: <double>[for (final MapEntry<String, double> e in ranked) e.value],
                       colors: <Color>[for (final MapEntry<String, double> e in ranked) catColor(e.key)],
                       track: palette.chip,
@@ -700,8 +700,8 @@ class _StackedBarsPainter extends _ChartPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
 }
 
-class _DonutPainter extends CustomPainter {
-  _DonutPainter({required this.values, required this.colors, required this.track});
+class _CompanyDonutPainter extends CustomPainter {
+  _CompanyDonutPainter({required this.values, required this.colors, required this.track});
 
   final List<double> values;
   final List<Color> colors;
@@ -730,5 +730,5 @@ class _DonutPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DonutPainter old) => true;
+  bool shouldRepaint(_CompanyDonutPainter old) => true;
 }

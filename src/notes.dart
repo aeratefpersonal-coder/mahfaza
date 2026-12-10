@@ -32,6 +32,7 @@ class Note {
     this.checklist = false,
     List<NoteCheckItem>? items,
     this.table,
+    this.imagePath,
     DateTime? createdAt,
     DateTime? updatedAt,
     this.trashedAt,
@@ -49,6 +50,7 @@ class Note {
         archived: jsonBool(json['archived']),
         checklist: jsonBool(json['checklist']),
         items: jsonList(json['items']).map(NoteCheckItem.fromJson).toList(),
+        imagePath: json['image'] is String ? json['image'] as String : null,
         table: json['table'] is Map ? NoteTable.fromJson(Map<String, dynamic>.from(json['table'] as Map)) : null,
         createdAt: jsonDate(json['createdAt']),
         updatedAt: jsonDate(json['updatedAt']),
@@ -66,6 +68,9 @@ class Note {
 
   /// جدول داخل الملاحظة (اختياري).
   NoteTable? table;
+
+  /// صورة خلفية للملاحظة (نسخة داخل مجلد بيانات البرنامج).
+  String? imagePath;
   final DateTime createdAt;
   DateTime updatedAt;
   DateTime? trashedAt;
@@ -108,6 +113,7 @@ class Note {
         'checklist': checklist,
         'items': items.map((NoteCheckItem i) => i.toJson()).toList(),
         if (table != null) 'table': table!.toJson(),
+        if (imagePath != null) 'image': imagePath,
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
         if (trashedAt != null) 'trashedAt': trashedAt!.toIso8601String(),
@@ -262,10 +268,20 @@ class NoteColors {
 
 /// صف دوائر الألوان لاختيار لون الملاحظة (يظهر داخل البطاقة، لا في قائمة منبثقة).
 class NoteColorPalette extends StatelessWidget {
-  const NoteColorPalette({super.key, required this.selected, required this.onSelected});
+  const NoteColorPalette({
+    super.key,
+    required this.selected,
+    required this.onSelected,
+    this.hasImage = false,
+    this.onPickImage,
+    this.onRemoveImage,
+  });
 
   final int selected;
   final ValueChanged<int> onSelected;
+  final bool hasImage;
+  final VoidCallback? onPickImage;
+  final VoidCallback? onRemoveImage;
 
   @override
   Widget build(BuildContext context) {
@@ -297,6 +313,44 @@ class NoteColorPalette extends StatelessWidget {
               ),
             ),
           ),
+        if (onPickImage != null) ...<Widget>[
+          const SizedBox(width: 6),
+          Tooltip(
+            message: hasImage ? 'تغيير صورة الخلفية' : 'صورة خلفية من الكمبيوتر',
+            child: InkResponse(
+              onTap: onPickImage,
+              radius: 18,
+              child: Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: palette.card,
+                  border: Border.all(color: hasImage ? context.colors.primary : palette.cardBorder, width: hasImage ? 2.2 : 1.2),
+                ),
+                child: Icon(Icons.add_photo_alternate_outlined, size: 17, color: palette.textSecondary),
+              ),
+            ),
+          ),
+          if (hasImage && onRemoveImage != null)
+            Tooltip(
+              message: 'إزالة صورة الخلفية',
+              child: InkResponse(
+                onTap: onRemoveImage,
+                radius: 18,
+                child: Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: palette.card,
+                    border: Border.all(color: palette.cardBorder, width: 1.2),
+                  ),
+                  child: Icon(Icons.hide_image_outlined, size: 17, color: palette.textSecondary),
+                ),
+              ),
+            ),
+        ],
       ],
     );
   }
@@ -631,7 +685,9 @@ class _NoteCardState extends State<NoteCard> {
         elevation: _hover ? 3 : 0,
         shadowColor: palette.shadow,
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
+        child: Ink(
+          decoration: BoxDecoration(image: appImageDecoration(note.imagePath, background.withValues(alpha: 0.55))),
+          child: InkWell(
           onTap: () => openNoteEditor(context, note),
           child: Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 6, 6),
@@ -694,7 +750,7 @@ class _NoteCardState extends State<NoteCard> {
                       child: Text('+ $doneCount عناصر محددة', style: TextStyle(fontSize: 12.5, color: muted)),
                     ),
                 ],
-                if (note.table != null) NoteTablePreview(table: note.table!, ink: ink, muted: muted),
+                if (note.table != null) NoteTablePreview(table: note.table!, ink: ink, muted: muted, background: background),
                 const SizedBox(height: 4),
                 AnimatedOpacity(
                   duration: const Duration(milliseconds: 120),
@@ -738,6 +794,7 @@ class _NoteCardState extends State<NoteCard> {
               ],
             ),
           ),
+        ),
         ),
       ),
     );
@@ -928,7 +985,11 @@ class _NoteComposerState extends State<NoteComposer> {
       ..title = _title.text.trim()
       ..body = _body.text.trimRight();
     _draft.items.removeWhere((NoteCheckItem i) => i.text.trim().isEmpty);
-    if (!_draft.isEmpty) context.workspace.notes.add(_draft);
+    if (!_draft.isEmpty) {
+      context.workspace.notes.add(_draft);
+    } else {
+      deleteAppImage(_draft.imagePath);
+    }
     _title.clear();
     _body.clear();
     setState(() {
@@ -989,7 +1050,10 @@ class _NoteComposerState extends State<NoteComposer> {
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(color: _draft.colorIndex == 0 ? palette.cardBorder : background),
         ),
-        child: Padding(
+        clipBehavior: Clip.antiAlias,
+        child: Ink(
+          decoration: BoxDecoration(image: appImageDecoration(_draft.imagePath, background.withValues(alpha: 0.55))),
+          child: Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 6, 6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1050,6 +1114,18 @@ class _NoteComposerState extends State<NoteComposer> {
                   child: NoteColorPalette(
                     selected: _draft.colorIndex,
                     onSelected: (int i) => setState(() => _draft.colorIndex = i),
+                    hasImage: _draft.imagePath != null,
+                    onPickImage: () async {
+                      final String? path = await pickImageToAppFolder('notes', 'note');
+                      if (path != null && mounted) {
+                        deleteAppImage(_draft.imagePath);
+                        setState(() => _draft.imagePath = path);
+                      }
+                    },
+                    onRemoveImage: () => setState(() {
+                      deleteAppImage(_draft.imagePath);
+                      _draft.imagePath = null;
+                    }),
                   ),
                 ),
               Row(
@@ -1076,6 +1152,7 @@ class _NoteComposerState extends State<NoteComposer> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -1144,6 +1221,7 @@ class _NoteEditorDialogState extends State<NoteEditorDialog> {
 
     return Dialog(
       backgroundColor: background,
+      clipBehavior: Clip.antiAlias,
       insetPadding: const EdgeInsets.all(24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
@@ -1151,7 +1229,9 @@ class _NoteEditorDialogState extends State<NoteEditorDialog> {
       ),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: note.table != null ? 1100 : 620, maxHeight: size.height * 0.88),
-        child: Padding(
+        child: DecoratedBox(
+          decoration: BoxDecoration(image: appImageDecoration(note.imagePath, background.withValues(alpha: 0.55))),
+          child: Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(20, 14, 10, 8),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1214,6 +1294,7 @@ class _NoteEditorDialogState extends State<NoteEditorDialog> {
                         const SizedBox(height: 12),
                         NoteTableEditor(
                           table: note.table!,
+                          background: background,
                           ink: ink,
                           muted: muted,
                           readOnly: readOnly,
@@ -1243,6 +1324,20 @@ class _NoteEditorDialogState extends State<NoteEditorDialog> {
                   child: NoteColorPalette(
                     selected: note.colorIndex,
                     onSelected: (int i) => setState(() => store.setColor(note, i)),
+                    hasImage: note.imagePath != null,
+                    onPickImage: () async {
+                      final String? path = await pickImageToAppFolder('notes', 'note');
+                      if (path != null && mounted) {
+                        deleteAppImage(note.imagePath);
+                        setState(() => note.imagePath = path);
+                        store.touch(note);
+                      }
+                    },
+                    onRemoveImage: () {
+                      deleteAppImage(note.imagePath);
+                      setState(() => note.imagePath = null);
+                      store.touch(note);
+                    },
                   ),
                 ),
               const SizedBox(height: 6),
@@ -1320,6 +1415,7 @@ class _NoteEditorDialogState extends State<NoteEditorDialog> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

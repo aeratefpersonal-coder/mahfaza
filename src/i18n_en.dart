@@ -651,6 +651,12 @@ const Map<String, String> _kEnPlain = <String, String>{
   'مقارنة الفترات': 'Period comparison',
   'الفترة': 'Period',
   'التغيّر': 'Change',
+  'تغيير صورة الخلفية': 'Change background image',
+  'صورة خلفية من الكمبيوتر': 'Background image from computer',
+  'إزالة صورة الخلفية': 'Remove background image',
+  'صورة خلفية للجدول': 'Table background image',
+  'تغيير صورة خلفية الجدول': 'Change table background image',
+  'إزالة خلفية الجدول': 'Remove table background',
 };
 
 const List<List<String>> _kEnPatterns = <List<String>>[

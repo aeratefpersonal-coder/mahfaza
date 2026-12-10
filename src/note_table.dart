@@ -79,7 +79,7 @@ class NoteTableCell {
 }
 
 class NoteTable {
-  NoteTable({required this.cells, required this.colWidths, this.rowHeight = 40, this.header = true});
+  NoteTable({required this.cells, required this.colWidths, this.rowHeight = 40, this.header = true, this.imagePath});
 
   factory NoteTable.create(int rows, int cols) {
     final NoteTable t = NoteTable(
@@ -115,6 +115,7 @@ class NoteTable {
       colWidths: widths.take(cols).toList(),
       rowHeight: jsonDouble(json['h'], 40).clamp(28, 200),
       header: json['header'] is bool ? json['header'] as bool : true,
+      imagePath: json['image'] is String ? json['image'] as String : null,
     );
   }
 
@@ -122,6 +123,9 @@ class NoteTable {
   List<double> colWidths;
   double rowHeight;
   bool header;
+
+  /// صورة خلفية للجدول (نسخة داخل مجلد بيانات البرنامج).
+  String? imagePath;
 
   int get rows => cells.length;
   int get cols => cells.isEmpty ? 0 : cells.first.length;
@@ -179,6 +183,7 @@ class NoteTable {
         'w': colWidths,
         'h': rowHeight,
         'header': header,
+        if (imagePath != null) 'image': imagePath,
       };
 }
 
@@ -271,9 +276,13 @@ class NoteTableEditor extends StatefulWidget {
     required this.readOnly,
     required this.onChanged,
     required this.onDelete,
+    this.background = Colors.transparent,
   });
 
   final NoteTable table;
+
+  /// لون الملاحظة: يُستخدم كغطاء فوق صورة الجدول ليبقى الكلام واضحاً.
+  final Color background;
   final Color ink;
   final Color muted;
   final bool readOnly;
@@ -558,6 +567,20 @@ class _NoteTableEditorState extends State<NoteTableEditor> {
             ),
           ),
           _divider(),
+          _tool(Icons.wallpaper_rounded, t.imagePath == null ? 'صورة خلفية للجدول' : 'تغيير صورة خلفية الجدول', () async {
+            final String? path = await pickImageToAppFolder('notes', 'table');
+            if (path != null) {
+              deleteAppImage(t.imagePath);
+              t.imagePath = path;
+              _changed();
+            }
+          }, active: t.imagePath != null),
+          if (t.imagePath != null)
+            _tool(Icons.hide_image_outlined, 'إزالة خلفية الجدول', () {
+              deleteAppImage(t.imagePath);
+              t.imagePath = null;
+              _changed();
+            }),
           _tool(Icons.delete_outline_rounded, 'حذف الجدول', widget.onDelete),
         ],
       ),
@@ -579,7 +602,9 @@ class _NoteTableEditorState extends State<NoteTableEditor> {
             controller: _hScroll,
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.only(bottom: 12),
-            child: Table(
+            child: Container(
+              decoration: BoxDecoration(image: appImageDecoration(t.imagePath, widget.background.withValues(alpha: 0.5))),
+              child: Table(
               defaultColumnWidth: const FixedColumnWidth(140),
               columnWidths: <int, TableColumnWidth>{
                 for (int c = 0; c < t.cols; c++) c: FixedColumnWidth(t.colWidths[c]),
@@ -610,6 +635,7 @@ class _NoteTableEditorState extends State<NoteTableEditor> {
                     ],
                   ),
               ],
+            ),
             ),
           ),
         ),
@@ -700,9 +726,16 @@ class _TableCellFieldState extends State<_TableCellField> {
 
 /// معاينة الجدول على بطاقة الملاحظة.
 class NoteTablePreview extends StatelessWidget {
-  const NoteTablePreview({super.key, required this.table, required this.ink, required this.muted});
+  const NoteTablePreview({
+    super.key,
+    required this.table,
+    required this.ink,
+    required this.muted,
+    this.background = Colors.transparent,
+  });
 
   final NoteTable table;
+  final Color background;
   final Color ink;
   final Color muted;
 
@@ -715,7 +748,9 @@ class NoteTablePreview extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Table(
+          Container(
+            decoration: BoxDecoration(image: appImageDecoration(table.imagePath, background.withValues(alpha: 0.5))),
+            child: Table(
             border: TableBorder.all(color: fade(muted, 0.4), width: 0.8),
             children: <TableRow>[
               for (int r = 0; r < rows; r++)
@@ -737,6 +772,7 @@ class NoteTablePreview extends StatelessWidget {
                   ],
                 ),
             ],
+          ),
           ),
           if (table.rows > rows || table.cols > cols)
             Padding(
