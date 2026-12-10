@@ -31,6 +31,7 @@ class Note {
     this.archived = false,
     this.checklist = false,
     List<NoteCheckItem>? items,
+    this.table,
     DateTime? createdAt,
     DateTime? updatedAt,
     this.trashedAt,
@@ -48,6 +49,7 @@ class Note {
         archived: jsonBool(json['archived']),
         checklist: jsonBool(json['checklist']),
         items: jsonList(json['items']).map(NoteCheckItem.fromJson).toList(),
+        table: json['table'] is Map ? NoteTable.fromJson(Map<String, dynamic>.from(json['table'] as Map)) : null,
         createdAt: jsonDate(json['createdAt']),
         updatedAt: jsonDate(json['updatedAt']),
         trashedAt: jsonDate(json['trashedAt']),
@@ -61,6 +63,9 @@ class Note {
   bool archived;
   bool checklist;
   List<NoteCheckItem> items;
+
+  /// جدول داخل الملاحظة (اختياري).
+  NoteTable? table;
   final DateTime createdAt;
   DateTime updatedAt;
   DateTime? trashedAt;
@@ -68,11 +73,12 @@ class Note {
   bool get trashed => trashedAt != null;
 
   bool get isEmpty =>
+      table == null &&
       title.trim().isEmpty &&
       (checklist ? items.every((NoteCheckItem i) => i.text.trim().isEmpty) : body.trim().isEmpty);
 
   String get searchText =>
-      Fmt.normalizeArabic('$title\n${checklist ? items.map((NoteCheckItem i) => i.text).join('\n') : body}');
+      Fmt.normalizeArabic('$title\n${checklist ? items.map((NoteCheckItem i) => i.text).join('\n') : body}\n${table?.plainText ?? ''}');
 
   /// يحوّل الملاحظة بين نص عادي وقائمة مهام دون فقد المحتوى.
   void convert({required bool toChecklist}) {
@@ -101,6 +107,7 @@ class Note {
         'archived': archived,
         'checklist': checklist,
         'items': items.map((NoteCheckItem i) => i.toJson()).toList(),
+        if (table != null) 'table': table!.toJson(),
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
         if (trashedAt != null) 'trashedAt': trashedAt!.toIso8601String(),
@@ -687,6 +694,7 @@ class _NoteCardState extends State<NoteCard> {
                       child: Text('+ $doneCount عناصر محددة', style: TextStyle(fontSize: 12.5, color: muted)),
                     ),
                 ],
+                if (note.table != null) NoteTablePreview(table: note.table!, ink: ink, muted: muted),
                 const SizedBox(height: 4),
                 AnimatedOpacity(
                   duration: const Duration(milliseconds: 120),
@@ -905,6 +913,15 @@ class _NoteComposerState extends State<NoteComposer> {
     if (!checklist) WidgetsBinding.instance.addPostFrameCallback((_) => _bodyFocus.requestFocus());
   }
 
+  Future<void> _newTableNote() async {
+    final NotesStore store = context.workspace.notes;
+    final NoteTable? table = await askNewTable(context);
+    if (table == null || !mounted) return;
+    final Note note = Note(table: table);
+    store.add(note);
+    await openNoteEditor(context, note);
+  }
+
   void _close() {
     if (!_open) return;
     _draft
@@ -945,6 +962,11 @@ class _NoteComposerState extends State<NoteComposer> {
                   tooltip: 'قائمة جديدة',
                   icon: Icon(Icons.check_box_outlined, color: palette.textMuted),
                   onPressed: () => _start(checklist: true),
+                ),
+                IconButton(
+                  tooltip: 'ملاحظة بجدول',
+                  icon: Icon(Icons.table_chart_outlined, color: palette.textMuted),
+                  onPressed: _newTableNote,
                 ),
                 const SizedBox(width: 6),
               ],
@@ -1128,7 +1150,7 @@ class _NoteEditorDialogState extends State<NoteEditorDialog> {
         side: BorderSide(color: note.colorIndex == 0 ? palette.cardBorder : background),
       ),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 620, maxHeight: size.height * 0.86),
+        constraints: BoxConstraints(maxWidth: note.table != null ? 1100 : 620, maxHeight: size.height * 0.88),
         child: Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(20, 14, 10, 8),
           child: Column(
@@ -1160,7 +1182,10 @@ class _NoteEditorDialogState extends State<NoteEditorDialog> {
               const SizedBox(height: 6),
               Flexible(
                 child: SingleChildScrollView(
-                  child: note.checklist
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                  note.checklist
                       ? ChecklistEditor(
                           items: note.items,
                           ink: ink,
@@ -1185,6 +1210,31 @@ class _NoteEditorDialogState extends State<NoteEditorDialog> {
                             store.touch(note);
                           },
                         ),
+                      if (note.table != null) ...<Widget>[
+                        const SizedBox(height: 12),
+                        NoteTableEditor(
+                          table: note.table!,
+                          ink: ink,
+                          muted: muted,
+                          readOnly: readOnly,
+                          onChanged: () => store.touch(note),
+                          onDelete: () async {
+                            final bool ok = await confirmDialog(
+                              context,
+                              title: 'حذف الجدول',
+                              message: 'سيُحذف الجدول بكل محتواه من هذه الملاحظة.',
+                              confirmLabel: 'حذف',
+                              destructive: true,
+                            );
+                            if (ok) setState(() {
+                              note.table = null;
+                              store.touch(note);
+                            });
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
               if (_showColors && !readOnly)
@@ -1222,6 +1272,18 @@ class _NoteEditorDialogState extends State<NoteEditorDialog> {
                         if (note.checklist && note.items.isEmpty) note.items.add(NoteCheckItem());
                       }),
                     ),
+                    if (note.table == null)
+                      IconButton(
+                        tooltip: 'إدراج جدول',
+                        icon: Icon(Icons.table_chart_outlined, color: muted, size: 20),
+                        onPressed: () async {
+                          final NoteTable? table = await askNewTable(context);
+                          if (table != null) setState(() {
+                            note.table = table;
+                            store.touch(note);
+                          });
+                        },
+                      ),
                     IconButton(
                       tooltip: note.archived ? 'إلغاء الأرشفة' : 'أرشفة',
                       icon: Icon(note.archived ? Icons.unarchive_outlined : Icons.archive_outlined, color: muted, size: 20),

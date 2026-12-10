@@ -1,7 +1,7 @@
 part of '../main.dart';
 
 // -----------------------------------------------------------------------------
-// companies/companies.dart — حسابات الشركات
+// companies/companies.dart — الشركات
 // ملف لكل شركة، وفيه الإيرادات والمصروفات، وبنود خاصة بكل شركة (رواتب، إيجار...)
 // يضيفها المستخدم ويعدّلها، مع إجماليات وتحليل حسب البند لأي شهر أو سنة.
 // -----------------------------------------------------------------------------
@@ -436,7 +436,27 @@ class _ColorDot extends StatelessWidget {
       );
 }
 
-enum CompanyPeriodMode { month, year, all }
+enum CompanyPeriodMode { week, month, year, all }
+
+/// مبلغ يحترم إعداد «إخفاء الأرصدة».
+String _money(BuildContext context, double value, String currency) =>
+    context.walletRead.settings.hideAmounts ? '••••' : Fmt.money(value, currency);
+
+/// زر العين لإظهار المبالغ أو إخفائها.
+class HideAmountsButton extends StatelessWidget {
+  const HideAmountsButton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final WalletStore store = context.walletRead;
+    final bool hidden = store.settings.hideAmounts;
+    return IconButton(
+      tooltip: hidden ? 'إظهار الأرصدة' : 'إخفاء الأرصدة',
+      onPressed: store.toggleHideAmounts,
+      icon: Icon(hidden ? Icons.visibility_off_rounded : Icons.visibility_rounded, color: context.palette.textSecondary),
+    );
+  }
+}
 
 // -----------------------------------------------------------------------------
 // قائمة الشركات
@@ -493,9 +513,10 @@ class _CompanyList extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         DeskHeader(
-          title: 'حسابات الشركات',
+          title: 'الشركات',
           subtitle: companies.isEmpty ? 'أنشئ ملفاً لكل شركة وسجّل إيراداتها ومصروفاتها' : '${companies.length} شركة',
           actions: <Widget>[
+            const HideAmountsButton(),
             wide
                 ? FilledButton.icon(
                     onPressed: create,
@@ -581,7 +602,7 @@ class _CompanyCard extends StatelessWidget {
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: AlignmentDirectional.centerStart,
-                child: Text(Fmt.money(value, cur),
+                child: Text(_money(context, value, cur),
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: color)),
               ),
             ],
@@ -742,6 +763,7 @@ class _CompanyProfileState extends State<CompanyProfile> {
     setState(() {
       _mode = mode;
       final DateTime now = DateTime.now();
+      if (mode == CompanyPeriodMode.week) _period = AppDates.weekPeriod(now);
       if (mode == CompanyPeriodMode.month) _period = AppDates.monthPeriod(now, 1);
       if (mode == CompanyPeriodMode.year) _period = AppDates.yearPeriod(now);
     });
@@ -784,12 +806,13 @@ class _CompanyProfileState extends State<CompanyProfile> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
         SizedBox(
-          width: 250,
+          width: 330,
           child: SegmentedTabs<CompanyPeriodMode>(
             values: CompanyPeriodMode.values,
             selected: _mode,
             height: 40,
             labelOf: (CompanyPeriodMode m) => switch (m) {
+              CompanyPeriodMode.week => 'أسبوع',
               CompanyPeriodMode.month => 'شهر',
               CompanyPeriodMode.year => 'سنة',
               CompanyPeriodMode.all => 'الكل',
@@ -812,21 +835,21 @@ class _CompanyProfileState extends State<CompanyProfile> {
     final List<Widget> stats = <Widget>[
       DeskStatCard(
         label: 'الإيرادات',
-        value: Fmt.money(t.income, cur),
+        value: _money(context, t.income, cur),
         icon: Icons.south_west_rounded,
         color: AppColors.income,
         caption: '${t.incomeCount} عملية',
       ),
       DeskStatCard(
         label: 'المصروفات',
-        value: Fmt.money(t.expense, cur),
+        value: _money(context, t.expense, cur),
         icon: Icons.north_east_rounded,
         color: AppColors.expense,
         caption: '${t.expenseCount} عملية',
       ),
       DeskStatCard(
         label: 'الصافي',
-        value: Fmt.money(t.net, cur),
+        value: _money(context, t.net, cur),
         icon: Icons.account_balance_rounded,
         color: t.net >= 0 ? AppColors.transfer : AppColors.expense,
         caption: t.net >= 0 ? 'ربح' : 'خسارة',
@@ -849,6 +872,7 @@ class _CompanyProfileState extends State<CompanyProfile> {
           subtitle: company.note.isEmpty ? 'ملف الشركة' : company.note,
           actions: <Widget>[
             if (wide) periodControls,
+            const HideAmountsButton(),
             PopupMenuButton<String>(
               tooltip: 'خيارات الشركة',
               icon: Icon(Icons.more_vert_rounded, color: palette.textSecondary),
@@ -882,16 +906,17 @@ class _CompanyProfileState extends State<CompanyProfile> {
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 520),
+                  constraints: const BoxConstraints(maxWidth: 700),
                   child: SegmentedTabs<int>(
-                    values: const <int>[0, 1, 2],
+                    values: const <int>[0, 1, 2, 3],
                     selected: _tab,
                     height: 42,
-                    labelOf: (int i) => const <String>['المصروفات', 'الإيرادات', 'البنود'][i],
+                    labelOf: (int i) => const <String>['الإيرادات', 'المصروفات', 'البنود', 'الإحصائيات'][i],
                     iconOf: (int i) => const <IconData>[
-                      Icons.north_east_rounded,
                       Icons.south_west_rounded,
+                      Icons.north_east_rounded,
                       Icons.category_outlined,
+                      Icons.insights_rounded,
                     ][i],
                     onChanged: (int i) => setState(() {
                       _tab = i;
@@ -906,11 +931,13 @@ class _CompanyProfileState extends State<CompanyProfile> {
         Expanded(
           child: Padding(
             padding: EdgeInsets.fromLTRB(wide ? 28 : 12, 0, wide ? 28 : 12, wide ? 24 : 12),
-            child: _tab == 2
+            child: _tab == 3
+                ? CompanyStatsView(company: company)
+                : _tab == 2
                 ? _CategoriesManager(company: company, period: _range)
                 : _EntriesView(
                     company: company,
-                    type: _tab == 0 ? TxType.expense : TxType.income,
+                    type: _tab == 0 ? TxType.income : TxType.expense,
                     period: _range,
                     categoryFilter: _categoryFilter,
                     onCategoryFilter: (String? id) => setState(() => _categoryFilter = id),
@@ -1103,7 +1130,7 @@ class _EntriesTable extends StatelessWidget {
                   const Spacer(),
                   Text('الإجمالي: ', style: TextStyle(color: palette.textSecondary)),
                   Text(
-                    Fmt.money(total, cur),
+                    _money(context, total, cur),
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 15.5,
@@ -1193,7 +1220,7 @@ class _EntryRowState extends State<_EntryRow> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        trailing: Text(Fmt.money(e.amount, widget.currency),
+        trailing: Text(_money(context, e.amount, widget.currency),
             style: TextStyle(fontWeight: FontWeight.w700, color: amountColor)),
       );
     }
@@ -1237,7 +1264,7 @@ class _EntryRowState extends State<_EntryRow> {
               SizedBox(
                 width: 150,
                 child: Text(
-                  Fmt.money(e.amount, widget.currency),
+                  _money(context, e.amount, widget.currency),
                   textAlign: TextAlign.end,
                   style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: amountColor),
                 ),
@@ -1319,7 +1346,7 @@ class _CategoryBreakdown extends StatelessWidget {
                                   child: Text(cat?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis,
                                       style: TextStyle(fontWeight: FontWeight.w600, color: palette.textPrimary)),
                                 ),
-                                Text(Fmt.money(row.value, cur),
+                                Text(_money(context, row.value, cur),
                                     style: TextStyle(fontWeight: FontWeight.w700, color: palette.textPrimary, fontSize: 13.5)),
                               ],
                             ),
@@ -1484,7 +1511,7 @@ class _CategoryColumn extends StatelessWidget {
               dense: true,
               leading: _ColorDot(colorIndex: cat.colorIndex, size: 14),
               title: Text(cat.name, style: TextStyle(fontWeight: FontWeight.w600, color: palette.textPrimary, fontSize: 14.5)),
-              subtitle: Text('${store.entryCount(cat.id)} عملية · ${Fmt.money(totals[cat.id] ?? 0, cur)} في الفترة'),
+              subtitle: Text('${store.entryCount(cat.id)} عملية · ${_money(context, totals[cat.id] ?? 0, cur)} في الفترة'),
               trailing: PopupMenuButton<String>(
                 tooltip: 'خيارات البند',
                 icon: Icon(Icons.more_vert_rounded, color: palette.textMuted, size: 20),

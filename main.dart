@@ -32,6 +32,8 @@ part 'src/i18n.dart';
 part 'src/i18n_en.dart';
 part 'src/lock.dart';
 part 'src/backgrounds.dart';
+part 'src/note_table.dart';
+part 'src/company_stats.dart';
 
 // -----------------------------------------------------------------------------
 // core/theme.dart
@@ -7055,7 +7057,7 @@ class _Header extends StatelessWidget {
                   style: TextStyle(fontSize: 12.5, color: palette.textMuted),
                 ),
                 Text(
-                  'حساباتي',
+                  'Private',
                   style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: palette.textPrimary),
                 ),
               ],
@@ -8844,6 +8846,8 @@ class SettingsScreen extends StatelessWidget {
     final WalletStore store = context.wallet;
     final AppSettings s = store.settings;
     final AppPalette palette = context.palette;
+    // على الكمبيوتر لا توجد المحفظة الشخصية، فتُخفى إعداداتها.
+    final bool desk = MediaQuery.sizeOf(context).width >= kDesktopBreakpoint;
 
     return SafeArea(
       bottom: false,
@@ -8853,7 +8857,7 @@ class SettingsScreen extends StatelessWidget {
           if (MediaQuery.sizeOf(context).width < kDesktopBreakpoint)
             const PageTitle(title: 'المزيد', subtitle: 'الحسابات والتصنيفات والتفضيلات')
           else
-            const PageTitle(title: 'الإعدادات', subtitle: 'المحفظة والتفضيلات والنسخ الاحتياطي'),
+            const PageTitle(title: 'الإعدادات', subtitle: 'التفضيلات والأمان والنسخ الاحتياطي'),
           if (MediaQuery.sizeOf(context).width < kDesktopBreakpoint)
             _SettingsGroup(
               title: 'مساحة العمل',
@@ -8875,12 +8879,13 @@ class SettingsScreen extends StatelessWidget {
                 _SettingsTile(
                   icon: Icons.business_center_rounded,
                   color: AppSwatches.at(13),
-                  title: 'حسابات الشركات',
+                  title: 'الشركات',
                   subtitle: 'إيرادات ومصروفات كل شركة ببنودها',
                   onTap: () => _push(context, const MobileSectionPage(child: CompaniesPage())),
                 ),
               ],
             ),
+          if (!desk)
           _SettingsGroup(
             title: 'إدارة البيانات',
             children: <Widget>[
@@ -8945,6 +8950,7 @@ class SettingsScreen extends StatelessWidget {
                 value: s.currency,
                 onTap: () => _pickCurrency(context),
               ),
+              if (!desk)
               _SettingsTile(
                 icon: Icons.date_range_rounded,
                 color: AppSwatches.at(2),
@@ -8957,7 +8963,7 @@ class SettingsScreen extends StatelessWidget {
                 icon: Icons.visibility_off_rounded,
                 color: AppSwatches.at(11),
                 title: 'إخفاء الأرصدة',
-                subtitle: 'إخفاء المبالغ في الشاشة الرئيسية',
+                subtitle: desk ? 'إخفاء المبالغ في الشركات' : 'إخفاء المبالغ في الشاشة الرئيسية',
                 trailing: Switch(
                   value: s.hideAmounts,
                   onChanged: (_) => store.toggleHideAmounts(),
@@ -8985,6 +8991,7 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: 'لصق نسخة محفوظة من الحافظة',
                 onTap: () => _import(context),
               ),
+              if (!desk)
               _SettingsTile(
                 icon: Icons.table_chart_rounded,
                 color: AppSwatches.at(13),
@@ -8992,6 +8999,7 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: 'لفتحها في Excel أو Google Sheets',
                 onTap: () => _exportCsv(context),
               ),
+              if (!desk)
               _SettingsTile(
                 icon: Icons.science_rounded,
                 color: AppSwatches.at(3),
@@ -8999,6 +9007,7 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: 'لاستعراض مزايا التطبيق',
                 onTap: () => _demo(context),
               ),
+              if (!desk)
               _SettingsTile(
                 icon: Icons.delete_forever_rounded,
                 color: AppColors.expense,
@@ -9015,7 +9024,7 @@ class SettingsScreen extends StatelessWidget {
                 const Icon(Icons.account_balance_wallet_rounded, color: AppColors.gold),
                 const SizedBox(height: 6),
                 Text(
-                  'حساباتي • الإصدار 1.0.0',
+                  'Private',
                   style: TextStyle(color: palette.textMuted, fontSize: 12.5),
                 ),
                 Text(
@@ -10101,7 +10110,7 @@ class MahfaztiApp extends StatelessWidget {
         listenable: Listenable.merge(<Listenable>[store, appLanguage]),
         builder: (BuildContext context, Widget? child) {
           return MaterialApp(
-            title: 'حساباتي',
+            title: 'Private',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.light,
             darkTheme: AppTheme.dark,

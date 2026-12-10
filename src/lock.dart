@@ -118,7 +118,7 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
   Future<bool> unlockWithDevice() async {
     if (_deviceBusy || !locked) return false;
     _deviceBusy = true;
-    final bool ok = await authenticateDevice('افتح حساباتي');
+    final bool ok = await authenticateDevice('افتح Private');
     _deviceBusy = false;
     if (ok) {
       _failures = 0;
@@ -499,24 +499,9 @@ class _LockScreenState extends State<LockScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  Center(
-                    child: Container(
-                      width: 76,
-                      height: 76,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(22),
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: <Color>[AppColors.lapisLight, AppColors.lapisDeep],
-                        ),
-                        border: Border.all(color: fade(AppColors.gold, 0.85), width: 2),
-                      ),
-                      child: const Icon(Icons.lock_rounded, color: Colors.white, size: 36),
-                    ),
-                  ),
+                  const Center(child: AppLogo(size: 76)),
                   const SizedBox(height: 18),
-                  Text('حساباتي',
+                  Text('Private',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: palette.textPrimary)),
                   const SizedBox(height: 4),
@@ -810,7 +795,7 @@ Future<void> enableAppLock(BuildContext context) async {
   final bool? useDevice = device ? await _chooseDeviceLock(context) : false;
   if (useDevice == null || !context.mounted) return;
   if (useDevice) {
-    if (!await AppLock.authenticateDevice('تأكيد تفعيل قفل حساباتي')) {
+    if (!await AppLock.authenticateDevice('تأكيد تفعيل قفل Private')) {
       messenger.showSnackBar(const SnackBar(duration: Duration(seconds: 3), persist: false, content: Text('لم يتم التحقق، فلم يُفعَّل القفل')));
       return;
     }
