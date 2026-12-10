@@ -522,7 +522,7 @@ jobs:
           sed -i 's|^include(flutter/generated_plugins.cmake)|add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)\ninclude(flutter/generated_plugins.cmake)|' windows/CMakeLists.txt
           grep -n -B1 'generated_plugins.cmake' windows/CMakeLists.txt
           grep -q '_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS' windows/CMakeLists.txt
-          sed -i 's/window.Create(L"mahfazti"/window.Create(L"\\u062D\\u0633\\u0627\\u0628\\u0627\\u062A\\u064A"/' "$main"
+          sed -i 's/window.Create(L"mahfazti"/window.Create(L"Private"/' "$main"
           sed -i 's/Win32Window::Size size(1280, 720);/Win32Window::Size size(1280, 800);/' "$main"
           # واجهة الكمبيوتر تعمل بملء الشاشة: النافذة تُفتح مكبّرة
           sed -i 's/ShowWindow(window_handle_, SW_SHOWNORMAL);/ShowWindow(window_handle_, SW_SHOWMAXIMIZED);/' windows/runner/win32_window.cpp
@@ -536,7 +536,7 @@ jobs:
           grep -n 'window.Create\|Size size' "$main"
           grep -n 'VALUE "' "$rc"
           grep -q 'set(BINARY_NAME "Hesabati")' windows/CMakeLists.txt
-          grep -qF 'window.Create(L"\u062D' "$main"
+          grep -qF 'window.Create(L"Private"' "$main"
           grep -qF 'size(1280, 800)' "$main"
           grep -qF 'SW_SHOWMAXIMIZED' windows/runner/win32_window.cpp
           grep -q '"CompanyName", "Hesabati"' "$rc"

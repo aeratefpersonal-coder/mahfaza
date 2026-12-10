@@ -2,7 +2,7 @@ part of '../main.dart';
 
 // -----------------------------------------------------------------------------
 // desktop/backgrounds.dart — خلفيات الأقسام
-// لكل قسم (المحفظة، الملاحظات، المهام، الشركات، الإعدادات) صورة خلفية مستقلة
+// لكل قسم (الشركات، الملاحظات، الإعدادات) وللشريط الجانبي صورة خلفية مستقلة
 // يختارها المستخدم من الكمبيوتر. تُنسخ الصورة إلى مجلد بيانات البرنامج حتى لا تختفي
 // إذا نُقل الملف الأصلي، ويُوضع فوقها غطاء بلون المظهر يتحكم المستخدم في درجته
 // ليبقى الكلام واضحاً.
@@ -41,9 +41,14 @@ class SectionBackground {
 class AppBackgrounds extends ChangeNotifier {
   static const String _key = 'hesabati.backgrounds.v1';
 
-  final Map<DeskSection, SectionBackground> _items = <DeskSection, SectionBackground>{};
+  /// مفتاح الشريط الجانبي بجانب مفاتيح الأقسام (اسم كل قسم).
+  static const String sidebar = 'sidebar';
 
-  SectionBackground of(DeskSection s) => _items[s] ?? const SectionBackground();
+  static List<String> get slots => <String>[...DeskSection.values.map((DeskSection s) => s.name), sidebar];
+
+  final Map<String, SectionBackground> _items = <String, SectionBackground>{};
+
+  SectionBackground of(String s) => _items[s] ?? const SectionBackground();
 
   Future<void> load() async {
     try {
@@ -52,8 +57,8 @@ class AppBackgrounds extends ChangeNotifier {
       if (raw == null) return;
       final Object? decoded = jsonDecode(raw);
       if (decoded is! Map) return;
-      for (final DeskSection s in DeskSection.values) {
-        final Object? v = decoded[s.name];
+      for (final String s in slots) {
+        final Object? v = decoded[s];
         if (v is Map) {
           final SectionBackground bg = SectionBackground.fromJson(Map<String, dynamic>.from(v));
           // صورة حُذفت من المجلد: نتجاهلها.
@@ -69,14 +74,14 @@ class AppBackgrounds extends ChangeNotifier {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       await prefs.setString(_key, jsonEncode(<String, dynamic>{
-        for (final MapEntry<DeskSection, SectionBackground> e in _items.entries) e.key.name: e.value.toJson(),
+        for (final MapEntry<String, SectionBackground> e in _items.entries) e.key: e.value.toJson(),
       }));
     } catch (e) {
       debugPrint('Hesabati: failed to save backgrounds: $e');
     }
   }
 
-  void update(DeskSection s, SectionBackground bg) {
+  void update(String s, SectionBackground bg) {
     _items[s] = bg;
     notifyListeners();
     _save();
@@ -90,7 +95,7 @@ class AppBackgrounds extends ChangeNotifier {
   }
 
   /// يفتح نافذة اختيار صورة من الكمبيوتر وينسخها كخلفية للقسم. يعيد false عند الإلغاء أو الفشل.
-  Future<bool> pickImage(DeskSection s) async {
+  Future<bool> pickImage(String s) async {
     try {
       final List<PlatformFile> files = await FilePicker.pickFiles(
         type: FileType.custom,
@@ -101,7 +106,7 @@ class AppBackgrounds extends ChangeNotifier {
       final io.Directory dir = await _folder();
       final String ext = source.contains('.') ? source.substring(source.lastIndexOf('.')).toLowerCase() : '.jpg';
       final String target =
-          '${dir.path}${io.Platform.pathSeparator}${s.name}_${DateTime.now().millisecondsSinceEpoch}$ext';
+          '${dir.path}${io.Platform.pathSeparator}${s}_${DateTime.now().millisecondsSinceEpoch}$ext';
       await io.File(source).copy(target);
       final String? old = of(s).path;
       update(s, of(s).copyWith(path: target));
@@ -113,21 +118,21 @@ class AppBackgrounds extends ChangeNotifier {
     }
   }
 
-  void removeImage(DeskSection s) {
+  void removeImage(String s) {
     final String? old = of(s).path;
     update(s, of(s).copyWith(clearPath: true));
     if (old != null) _deleteQuietly(old);
   }
 
   /// يطبّق صورة قسم على كل الأقسام (نسخة لكل قسم حتى يمكن حذف أي منها وحده).
-  Future<void> applyToAll(DeskSection from) async {
+  Future<void> applyToAll(String from) async {
     final SectionBackground src = of(from);
     if (!src.hasImage) return;
     final io.Directory dir = await _folder();
     final String ext = src.path!.substring(src.path!.lastIndexOf('.'));
-    for (final DeskSection s in DeskSection.values) {
+    for (final String s in DeskSection.values.map((DeskSection d) => d.name)) {
       if (s == from) continue;
-      final String target = '${dir.path}${io.Platform.pathSeparator}${s.name}_${DateTime.now().millisecondsSinceEpoch}$ext';
+      final String target = '${dir.path}${io.Platform.pathSeparator}${s}_${DateTime.now().millisecondsSinceEpoch}$ext';
       try {
         await io.File(src.path!).copy(target);
         final String? old = of(s).path;
@@ -153,18 +158,21 @@ final AppBackgrounds appBackgrounds = AppBackgrounds();
 
 /// يرسم خلفية القسم خلف محتواه.
 class SectionBackdrop extends StatelessWidget {
-  const SectionBackdrop({super.key, required this.section, required this.child});
+  const SectionBackdrop({super.key, required this.slot, required this.child, this.baseColor});
 
-  final DeskSection section;
+  final String slot;
   final Widget child;
+
+  /// لون الأساس تحت الصورة وفي الغطاء (افتراضياً خلفية الشاشة).
+  final Color? baseColor;
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: appBackgrounds,
       builder: (BuildContext context, Widget? child) {
-        final SectionBackground bg = appBackgrounds.of(section);
-        final Color base = Theme.of(context).scaffoldBackgroundColor;
+        final SectionBackground bg = appBackgrounds.of(slot);
+        final Color base = baseColor ?? Theme.of(context).scaffoldBackgroundColor;
         if (!bg.hasImage) return ColoredBox(color: base, child: child);
         Widget image = Image(
           image: ResizeImage(FileImage(io.File(bg.path!)), width: 2560, policy: ResizeImagePolicy.fit),
@@ -193,16 +201,15 @@ class SectionBackdrop extends StatelessWidget {
   }
 }
 
-const Map<DeskSection, String> _sectionNames = <DeskSection, String>{
-  DeskSection.wallet: 'المحفظة الشخصية',
-  DeskSection.notes: 'الملاحظات',
-  DeskSection.tasks: 'المهام',
-  DeskSection.companies: 'حسابات الشركات',
-  DeskSection.settings: 'الإعدادات',
+const Map<String, String> _slotNames = <String, String>{
+  'companies': 'الشركات',
+  'notes': 'الملاحظات',
+  'settings': 'الإعدادات',
+  AppBackgrounds.sidebar: 'الشريط الجانبي',
 };
 
 /// نافذة التحكم في خلفية قسم: اختيار صورة، وضوحها، تمويهها، حذفها، أو تعميمها.
-Future<void> showBackgroundEditor(BuildContext context, DeskSection section) {
+Future<void> showBackgroundEditor(BuildContext context, String section) {
   return showDialog<void>(
     context: context,
     builder: (BuildContext dialogContext) => ListenableBuilder(
@@ -222,7 +229,7 @@ Future<void> showBackgroundEditor(BuildContext context, DeskSection section) {
         }
 
         return AlertDialog(
-          title: Text('${tr('خلفية')} «${tr(_sectionNames[section]!)}»'),
+          title: Text('${tr('خلفية')} «${tr(_slotNames[section] ?? section)}»'),
           content: SizedBox(
             width: 520,
             child: Column(
@@ -236,7 +243,8 @@ Future<void> showBackgroundEditor(BuildContext context, DeskSection section) {
                     child: DecoratedBox(
                       decoration: BoxDecoration(border: Border.all(color: palette.cardBorder)),
                       child: SectionBackdrop(
-                        section: section,
+                        slot: section,
+                        baseColor: section == AppBackgrounds.sidebar ? palette.card : null,
                         child: Center(
                           child: bg.hasImage
                               ? Container(
@@ -278,7 +286,7 @@ Future<void> showBackgroundEditor(BuildContext context, DeskSection section) {
                         icon: const Icon(Icons.hide_image_outlined),
                         label: const Text('إزالة الصورة'),
                       ),
-                    if (bg.hasImage)
+                    if (bg.hasImage && section != AppBackgrounds.sidebar)
                       TextButton.icon(
                         onPressed: () async {
                           await appBackgrounds.applyToAll(section);
@@ -344,12 +352,61 @@ class BackgroundSettingsGroup extends StatelessWidget {
             _SettingsTile(
               icon: _sectionInfo[s]!.selectedIcon,
               color: _sectionInfo[s]!.color,
-              title: _sectionNames[s]!,
-              value: appBackgrounds.of(s).hasImage ? 'صورة' : 'بدون',
-              onTap: () => showBackgroundEditor(context, s),
+              title: _slotNames[s.name]!,
+              value: appBackgrounds.of(s.name).hasImage ? 'صورة' : 'بدون',
+              onTap: () => showBackgroundEditor(context, s.name),
             ),
+          _SettingsTile(
+            icon: Icons.view_sidebar_rounded,
+            color: AppSwatches.at(15),
+            title: 'الشريط الجانبي',
+            value: appBackgrounds.of(AppBackgrounds.sidebar).hasImage ? 'صورة' : 'بدون',
+            onTap: () => showBackgroundEditor(context, AppBackgrounds.sidebar),
+          ),
         ],
       ),
     );
   }
+}
+
+// -----------------------------------------------------------------------------
+// صور خلفية للملاحظات والجداول
+// -----------------------------------------------------------------------------
+
+/// يفتح نافذة اختيار صورة من الكمبيوتر وينسخها إلى مجلد [folder] داخل بيانات البرنامج.
+Future<String?> pickImageToAppFolder(String folder, String prefix) async {
+  try {
+    final List<PlatformFile> files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const <String>['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'],
+    );
+    final String? source = files.isEmpty ? null : files.first.path;
+    if (source == null) return null;
+    final io.Directory base = await getApplicationSupportDirectory();
+    final String sep = io.Platform.pathSeparator;
+    final io.Directory dir = io.Directory('${base.path}$sep$folder');
+    if (!dir.existsSync()) await dir.create(recursive: true);
+    final String ext = source.contains('.') ? source.substring(source.lastIndexOf('.')).toLowerCase() : '.jpg';
+    final String target = '${dir.path}$sep${prefix}_${DateTime.now().millisecondsSinceEpoch}$ext';
+    await io.File(source).copy(target);
+    return target;
+  } catch (e) {
+    debugPrint('Hesabati: failed to pick image: $e');
+    return null;
+  }
+}
+
+void deleteAppImage(String? path) {
+  if (path == null) return;
+  AppBackgrounds._deleteQuietly(path);
+}
+
+/// صورة خلفية مغطاة بطبقة من [scrim] حتى يبقى الكلام واضحاً.
+DecorationImage? appImageDecoration(String? path, Color scrim) {
+  if (path == null || !io.File(path).existsSync()) return null;
+  return DecorationImage(
+    image: ResizeImage(FileImage(io.File(path)), width: 1600, policy: ResizeImagePolicy.fit),
+    fit: BoxFit.cover,
+    colorFilter: ColorFilter.mode(scrim, BlendMode.srcOver),
+  );
 }
