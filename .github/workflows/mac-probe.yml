@@ -1,0 +1,14 @@
+name: mac probe
+on:
+  push:
+    branches: [mac-probe]
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - run: sw_vers && ls /Applications | grep -i xcode
