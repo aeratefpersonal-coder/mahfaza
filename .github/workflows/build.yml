@@ -129,8 +129,8 @@ jobs:
       - name: App name
         run: |
           manifest=app/android/app/src/main/AndroidManifest.xml
-          sed -i 's/android:label="[^"]*"/android:label="حساباتي"/' "$manifest"
-          grep -q 'android:label="حساباتي"' "$manifest"
+          sed -i 's/android:label="[^"]*"/android:label="Private"/' "$manifest"
+          grep -q 'android:label="Private"' "$manifest"
 
       # Every build must be signed with the same key, otherwise Android refuses
       # to install an update over the old app. The key is created once and kept
@@ -288,7 +288,8 @@ jobs:
     name: iPhone (TestFlight)
     needs: ios-setup
     if: ${{ needs.ios-setup.outputs.ready == 'true' }}
-    runs-on: macos-latest
+    # أجهزة macOS ذات معالج Intel: أجهزة arm64 المجانية تتعطل أحياناً لضغط الطلب عليها عند GitHub
+    runs-on: macos-15-intel
     timeout-minutes: 60
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -360,8 +361,8 @@ jobs:
         working-directory: app
         run: |
           plist=ios/Runner/Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName حساباتي" "$plist" \
-            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string حساباتي" "$plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Private" "$plist" \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Private" "$plist"
           /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations array" "$plist" || true
           /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:0 string ar" "$plist" || true
           # لا تشفير غير HTTPS، فلا يسأل TestFlight عن قيود التصدير مع كل نسخة
@@ -369,7 +370,7 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$plist"
           # فتح البرنامج بـ Face ID (قفل البرنامج)
           /usr/libexec/PlistBuddy -c "Delete :NSFaceIDUsageDescription" "$plist" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Add :NSFaceIDUsageDescription string يُستخدم Face ID لفتح حساباتي وحماية بياناتك" "$plist"
+          /usr/libexec/PlistBuddy -c "Add :NSFaceIDUsageDescription string يُستخدم Face ID لفتح Private وحماية بياناتك" "$plist"
 
       - name: Download provisioning profile
         uses: actions/download-artifact@v7
@@ -461,7 +462,7 @@ jobs:
             xcrun altool --upload-app --file "$ipa" --type ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
           fi
           {
-            echo "### حساباتي 1.0.$GITHUB_RUN_NUMBER رُفعت إلى TestFlight"
+            echo "### Private 1.0.$GITHUB_RUN_NUMBER رُفعت إلى TestFlight"
             echo "تظهر في تطبيق TestFlight بعد أن تنتهي Apple من معالجتها، وعادةً خلال دقائق."
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -527,9 +528,11 @@ jobs:
           # واجهة الكمبيوتر تعمل بملء الشاشة: النافذة تُفتح مكبّرة
           sed -i 's/ShowWindow(window_handle_, SW_SHOWNORMAL);/ShowWindow(window_handle_, SW_SHOWMAXIMIZED);/' windows/runner/win32_window.cpp
           grep -n 'ShowWindow' windows/runner/win32_window.cpp
-          for key in CompanyName FileDescription InternalName ProductName LegalCopyright; do
+          # CompanyName وProductName يبقيان Hesabati حتى لا يتغير مجلد البيانات؛ الاسم الظاهر Private
+          for key in CompanyName InternalName ProductName LegalCopyright; do
             sed -i "s/\"$key\", \"[^\"]*\"/\"$key\", \"Hesabati\"/" "$rc"
           done
+          sed -i 's/"FileDescription", "[^"]*"/"FileDescription", "Private"/' "$rc"
           sed -i 's/"OriginalFilename", "[^"]*"/"OriginalFilename", "Hesabati.exe"/' "$rc"
           # الأسطر بعد التعديل تُطبع أولاً، فيظهر في السجل سبب أي فحص يفشل بعدها
           grep -n 'BINARY_NAME' windows/CMakeLists.txt
@@ -541,6 +544,7 @@ jobs:
           grep -qF 'SW_SHOWMAXIMIZED' windows/runner/win32_window.cpp
           grep -q '"CompanyName", "Hesabati"' "$rc"
           grep -q '"ProductName", "Hesabati"' "$rc"
+          grep -q '"FileDescription", "Private"' "$rc"
           grep -q '"OriginalFilename", "Hesabati.exe"' "$rc"
 
       - name: Build Windows
@@ -616,5 +620,5 @@ jobs:
             gh release upload "$TAG" dist/* --clobber
           else
             gh release create "$TAG" dist/* --target "$GITHUB_SHA" \
-              --title "حساباتي 1.0.$GITHUB_RUN_NUMBER" --notes-file "$RUNNER_TEMP/notes.md" "${extra[@]}"
+              --title "Private 1.0.$GITHUB_RUN_NUMBER" --notes-file "$RUNNER_TEMP/notes.md" "${extra[@]}"
           fi

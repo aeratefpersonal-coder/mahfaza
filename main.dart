@@ -8846,19 +8846,16 @@ class SettingsScreen extends StatelessWidget {
     final WalletStore store = context.wallet;
     final AppSettings s = store.settings;
     final AppPalette palette = context.palette;
-    // على الكمبيوتر لا توجد المحفظة الشخصية، فتُخفى إعداداتها.
-    final bool desk = MediaQuery.sizeOf(context).width >= kDesktopBreakpoint;
+    // البرنامج (كمبيوتر وهاتف) أصبح للشركات والملاحظات فقط، فتُخفى إعدادات المحفظة الشخصية.
+    const bool desk = true;
 
     return SafeArea(
       bottom: false,
       child: ListView(
         padding: const EdgeInsets.only(bottom: 120),
         children: <Widget>[
-          if (MediaQuery.sizeOf(context).width < kDesktopBreakpoint)
-            const PageTitle(title: 'المزيد', subtitle: 'الحسابات والتصنيفات والتفضيلات')
-          else
-            const PageTitle(title: 'الإعدادات', subtitle: 'التفضيلات والأمان والنسخ الاحتياطي'),
-          if (MediaQuery.sizeOf(context).width < kDesktopBreakpoint)
+          const PageTitle(title: 'الإعدادات', subtitle: 'التفضيلات والأمان والنسخ الاحتياطي'),
+          if (!desk)
             _SettingsGroup(
               title: 'مساحة العمل',
               children: <Widget>[
@@ -8973,7 +8970,7 @@ class SettingsScreen extends StatelessWidget {
             ],
           ),
           const LockSettingsGroup(),
-          if (MediaQuery.sizeOf(context).width >= kDesktopBreakpoint) const BackgroundSettingsGroup(),
+          const BackgroundSettingsGroup(),
           _SettingsGroup(
             title: 'النسخ الاحتياطي والبيانات',
             children: <Widget>[

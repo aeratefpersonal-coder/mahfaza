@@ -12,15 +12,15 @@
 
 [Setup]
 AppId={{66C5C31B-9771-460E-A6B8-CDAD8A24043D}
-AppName=حساباتي
+AppName=Private
 AppVersion={#AppVersion}
-AppVerName=حساباتي {#AppVersion}
+AppVerName=Private {#AppVersion}
 AppPublisher=Hesabati
 VersionInfoVersion={#AppVersion}
 VersionInfoProductName=Hesabati
 DefaultDirName={localappdata}\Programs\Hesabati
 DisableDirPage=yes
-DefaultGroupName=حساباتي
+DefaultGroupName=Private
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64
@@ -29,7 +29,7 @@ OutputBaseFilename=Hesabati-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayName=حساباتي
+UninstallDisplayName=Private
 UninstallDisplayIcon={app}\Hesabati.exe
 SetupIconFile=..\icon\app_icon.ico
 CloseApplications=yes
@@ -43,9 +43,14 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[InstallDelete]
+; اختصارات الاسم القديم «حساباتي» من الإصدارات السابقة
+Type: files; Name: "{autoprograms}\حساباتي.lnk"
+Type: files; Name: "{autodesktop}\حساباتي.lnk"
+
 [Icons]
-Name: "{autoprograms}\حساباتي"; Filename: "{app}\Hesabati.exe"
-Name: "{autodesktop}\حساباتي"; Filename: "{app}\Hesabati.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Private"; Filename: "{app}\Hesabati.exe"
+Name: "{autodesktop}\Private"; Filename: "{app}\Hesabati.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\Hesabati.exe"; Description: "{cm:LaunchProgram,حساباتي}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Hesabati.exe"; Description: "{cm:LaunchProgram,Private}"; Flags: nowait postinstall skipifsilent
