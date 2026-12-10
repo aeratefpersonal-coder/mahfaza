@@ -98,8 +98,8 @@ class AppBackgrounds extends ChangeNotifier {
   Future<bool> pickImage(String s) async {
     try {
       final List<PlatformFile> files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: const <String>['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'],
+        type: _isPhone ? FileType.image : FileType.custom,
+        allowedExtensions: _isPhone ? null : const <String>['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'],
       );
       final String? source = files.isEmpty ? null : files.first.path;
       if (source == null) return false;
@@ -377,8 +377,9 @@ class BackgroundSettingsGroup extends StatelessWidget {
 Future<String?> pickImageToAppFolder(String folder, String prefix) async {
   try {
     final List<PlatformFile> files = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const <String>['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'],
+      // على الهاتف تُفتح مكتبة الصور، وعلى الكمبيوتر نافذة الملفات.
+      type: _isPhone ? FileType.image : FileType.custom,
+      allowedExtensions: _isPhone ? null : const <String>['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'],
     );
     final String? source = files.isEmpty ? null : files.first.path;
     if (source == null) return null;
@@ -410,3 +411,5 @@ DecorationImage? appImageDecoration(String? path, Color scrim) {
     colorFilter: ColorFilter.mode(scrim, BlendMode.srcOver),
   );
 }
+
+bool get _isPhone => defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android;

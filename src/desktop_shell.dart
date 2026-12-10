@@ -17,7 +17,7 @@ class AppRoot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool desktop = MediaQuery.sizeOf(context).width >= kDesktopBreakpoint;
-    return desktop ? const DesktopShell() : const HomeShell();
+    return desktop ? const DesktopShell() : const MobileShell();
   }
 }
 
@@ -498,4 +498,106 @@ class GeminiPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(GeminiPainter oldDelegate) => oldDelegate.color != color;
+}
+
+// -----------------------------------------------------------------------------
+// واجهة الهاتف: نفس أقسام الكمبيوتر (الشركات، الملاحظات، الإعدادات) بشريط سفلي
+// -----------------------------------------------------------------------------
+
+class MobileShell extends StatefulWidget {
+  const MobileShell({super.key});
+
+  @override
+  State<MobileShell> createState() => _MobileShellState();
+}
+
+class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
+  int _index = 0;
+  final Map<DeskSection, GlobalKey<NavigatorState>> _navigators = <DeskSection, GlobalKey<NavigatorState>>{
+    for (final DeskSection s in DeskSection.values) s: GlobalKey<NavigatorState>(),
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) context.workspace.flush();
+  }
+
+  Widget _page(DeskSection section) => switch (section) {
+        DeskSection.companies => const CompaniesPage(),
+        DeskSection.notes => const NotesPage(),
+        DeskSection.settings => const SettingsScreen(),
+      };
+
+  void _select(int i) {
+    if (i == _index) {
+      _navigators[DeskSection.values[i]]?.currentState?.popUntil((Route<dynamic> r) => r.isFirst);
+      return;
+    }
+    setState(() => _index = i);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final NavigatorState? current = _navigators[DeskSection.values[_index]]?.currentState;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, Object? _) {
+        if (didPop) return;
+        if (current != null && current.canPop()) {
+          current.pop();
+        } else if (_index != 0) {
+          setState(() => _index = 0);
+        } else {
+          SystemNavigator.pop();
+        }
+      },
+      child: Scaffold(
+        body: IndexedStack(
+          index: _index,
+          children: <Widget>[
+            for (final DeskSection s in DeskSection.values)
+              SectionBackdrop(
+                slot: s.name,
+                child: HeroControllerScope.none(
+                  child: Navigator(
+                    key: _navigators[s],
+                    onGenerateRoute: (RouteSettings settings) => MaterialPageRoute<void>(
+                      settings: settings,
+                      builder: (BuildContext context) => Material(
+                        type: MaterialType.transparency,
+                        child: SafeArea(bottom: false, child: _page(s)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _index,
+          onDestinationSelected: _select,
+          destinations: <NavigationDestination>[
+            for (final DeskSection s in DeskSection.values)
+              NavigationDestination(
+                icon: Icon(_sectionInfo[s]!.icon),
+                selectedIcon: Icon(_sectionInfo[s]!.selectedIcon),
+                label: tr(_sectionInfo[s]!.label),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
