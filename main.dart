@@ -19,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:crypto/crypto.dart' show Hmac, sha256;
 import 'package:file_picker/file_picker.dart' show FilePicker, FileType, PlatformFile;
+import 'package:http/http.dart' as http;
 import 'package:local_auth/local_auth.dart' show LocalAuthentication;
 import 'package:path_provider/path_provider.dart' show getApplicationSupportDirectory;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -34,6 +35,7 @@ part 'src/lock.dart';
 part 'src/backgrounds.dart';
 part 'src/note_table.dart';
 part 'src/company_stats.dart';
+part 'src/sync.dart';
 
 // -----------------------------------------------------------------------------
 // core/theme.dart
@@ -8969,6 +8971,7 @@ class SettingsScreen extends StatelessWidget {
               ),
             ],
           ),
+          const SyncSettingsGroup(),
           const LockSettingsGroup(),
           const BackgroundSettingsGroup(),
           _SettingsGroup(
@@ -10146,5 +10149,6 @@ Future<void> main() async {
   final WalletStore store = WalletStore(LocalStorage());
   final Workspace workspace = Workspace();
   await Future.wait(<Future<void>>[store.load(), workspace.load(), appLanguage.load(), appLock.load(), appBackgrounds.load()]);
+  await appSync.init(workspace);
   runApp(MahfaztiApp(store: store, workspace: workspace));
 }
