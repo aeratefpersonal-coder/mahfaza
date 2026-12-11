@@ -63,6 +63,7 @@ env:
       file_picker: ^13.6.0
       path_provider: ^2.1.5
       http: ^1.2.2
+      open_filex: ^4.7.0
 
     dev_dependencies:
       flutter_test:
@@ -376,6 +377,9 @@ jobs:
           # فتح البرنامج بـ Face ID (قفل البرنامج)
           /usr/libexec/PlistBuddy -c "Delete :NSFaceIDUsageDescription" "$plist" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :NSFaceIDUsageDescription string يُستخدم Face ID لفتح Private وحماية بياناتك" "$plist"
+          # اختيار الصور من المعرض لقسم «بيانات» وللخلفيات
+          /usr/libexec/PlistBuddy -c "Delete :NSPhotoLibraryUsageDescription" "$plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string يُستخدم لاختيار صور تضيفها إلى Private" "$plist"
 
       - name: Download provisioning profile
         uses: actions/download-artifact@v7

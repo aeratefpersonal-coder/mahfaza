@@ -204,6 +204,7 @@ class SectionBackdrop extends StatelessWidget {
 const Map<String, String> _slotNames = <String, String>{
   'companies': 'الشركات',
   'notes': 'الملاحظات',
+  'drive': 'بيانات',
   'settings': 'الإعدادات',
   AppBackgrounds.sidebar: 'الشريط الجانبي',
 };
