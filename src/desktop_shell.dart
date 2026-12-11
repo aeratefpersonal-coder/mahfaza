@@ -21,7 +21,7 @@ class AppRoot extends StatelessWidget {
   }
 }
 
-enum DeskSection { companies, notes, settings }
+enum DeskSection { companies, notes, drive, settings }
 
 class _SectionInfo {
   const _SectionInfo(this.label, this.icon, this.selectedIcon, this.color);
@@ -40,6 +40,7 @@ const Map<DeskSection, _SectionInfo> _sectionInfo = <DeskSection, _SectionInfo>{
     Color(0xFF0F9D58),
   ),
   DeskSection.notes: _SectionInfo('الملاحظات', Icons.lightbulb_outline_rounded, Icons.lightbulb_rounded, Color(0xFFF4B400)),
+  DeskSection.drive: _SectionInfo('بيانات', Icons.folder_open_rounded, Icons.folder_rounded, Color(0xFF4285F4)),
   DeskSection.settings: _SectionInfo('الإعدادات', Icons.settings_outlined, Icons.settings_rounded, Color(0xFF667085)),
 };
 
@@ -87,6 +88,7 @@ class _DesktopShellState extends State<DesktopShell> with WidgetsBindingObserver
   Widget _page(DeskSection section) => switch (section) {
         DeskSection.companies => const CompaniesPage(),
         DeskSection.notes => const NotesPage(),
+        DeskSection.drive => const DrivePage(),
         DeskSection.settings => const _DesktopSettings(),
       };
 
@@ -170,11 +172,12 @@ class _Sidebar extends StatelessWidget {
         slot: AppBackgrounds.sidebar,
         baseColor: palette.card,
         child: StoreBuilder(
-        stores: <Listenable>[ws.notes, ws.companies, appLock, appBackgrounds],
+        stores: <Listenable>[ws.notes, ws.companies, ws.drive, appLock, appBackgrounds],
         builder: (BuildContext context) {
           String? badge(DeskSection s) {
             final int n = switch (s) {
               DeskSection.notes => ws.notes.activeCount,
+              DeskSection.drive => ws.drive.items.where((DriveItem i) => !i.folder).length,
               DeskSection.companies => ws.companies.companies.length,
               _ => 0,
             };
@@ -223,10 +226,11 @@ class _Sidebar extends StatelessWidget {
               const SizedBox(height: 8),
               item(DeskSection.companies, 1),
               item(DeskSection.notes, 2),
+              item(DeskSection.drive, 3),
               const Spacer(),
               Divider(height: 1, color: palette.divider, indent: 14, endIndent: 14),
               const SizedBox(height: 8),
-              item(DeskSection.settings, 3),
+              item(DeskSection.settings, 4),
               if (appLock.enabled)
                 _SidebarItem(
                   info: _SectionInfo('قفل الآن', Icons.lock_outline_rounded, Icons.lock_rounded, palette.textMuted),
@@ -537,6 +541,7 @@ class _MobileShellState extends State<MobileShell> with WidgetsBindingObserver {
   Widget _page(DeskSection section) => switch (section) {
         DeskSection.companies => const CompaniesPage(),
         DeskSection.notes => const NotesPage(),
+        DeskSection.drive => const DrivePage(),
         DeskSection.settings => const SettingsScreen(),
       };
 

@@ -20,6 +20,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:crypto/crypto.dart' show Hmac, sha256;
 import 'package:file_picker/file_picker.dart' show FilePicker, FileType, PlatformFile;
 import 'package:http/http.dart' as http;
+import 'package:open_filex/open_filex.dart' show OpenFilex, OpenResult, ResultType;
 import 'package:local_auth/local_auth.dart' show LocalAuthentication;
 import 'package:path_provider/path_provider.dart' show getApplicationSupportDirectory;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -36,6 +37,7 @@ part 'src/backgrounds.dart';
 part 'src/note_table.dart';
 part 'src/company_stats.dart';
 part 'src/sync.dart';
+part 'src/drive.dart';
 
 // -----------------------------------------------------------------------------
 // core/theme.dart

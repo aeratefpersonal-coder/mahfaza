@@ -125,7 +125,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     _stores
       ..['companies'] = ws.companies
       ..['notes'] = ws.notes
-      ..['tasks'] = ws.tasks;
+      ..['tasks'] = ws.tasks
+      ..['drive'] = ws.drive;
     for (final JsonSectionStore s in _stores.values) {
       s.addListener(_onLocalChange);
     }
@@ -137,6 +138,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         if (m is Map) {
           _email = m['email'] as String?;
           _refreshToken = m['refresh'] as String?;
+          _userId = m['user'] as String?;
         }
       }
     } catch (e) {
@@ -189,14 +191,21 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     return msg.isEmpty ? '${tr('تعذر الاتصال بالخادم')} ($code)' : msg;
   }
 
+  String? _userId;
+
+  /// معرّف المستخدم على الخادم (يُستخدم في مسارات ملفات «بيانات»).
+  String? get userId => _userId;
+
   Future<void> _takeSession(Map<String, dynamic> s, String email) async {
+    final Object? user = s['user'];
+    if (user is Map && user['id'] is String) _userId = user['id'] as String;
     _accessToken = s['access_token'] as String?;
     _refreshToken = s['refresh_token'] as String?;
     final int expires = s['expires_in'] is int ? s['expires_in'] as int : 3600;
     _expiresAt = DateTime.now().add(Duration(seconds: expires - 60));
     _email = email;
     final SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_sessionKey, jsonEncode(<String, dynamic>{'email': email, 'refresh': _refreshToken}));
+    await prefs.setString(_sessionKey, jsonEncode(<String, dynamic>{'email': email, 'refresh': _refreshToken, 'user': _userId}));
   }
 
   /// تسجيل الدخول أو إنشاء حساب. يعيد رسالة لو احتاج الحساب تأكيد البريد.
@@ -254,6 +263,16 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   // المزامنة
   // ---------------------------------------------------------------------------
 
+  /// ترويسات طلب موثّق (للمخزن)؛ null إن لم يكن المستخدم مسجّلاً.
+  Future<Map<String, String>?> authHeaders() async {
+    if (!signedIn || !syncConfigured) return null;
+    try {
+      return <String, String>{'apikey': kSyncKey, 'Authorization': 'Bearer ${await _token()}'};
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Map<String, String>> _restHeaders() async => <String, String>{
         ..._baseHeaders,
         'Authorization': 'Bearer ${await _token()}',
@@ -274,6 +293,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         await _syncOne(e.key, e.value);
       }
       _lastSync = DateTime.now();
+      final JsonSectionStore? drive = _stores['drive'];
+      if (drive is DriveStore) await drive.pumpTransfers();
     } on SyncException catch (e) {
       _lastError = e.message;
     } catch (e) {
@@ -293,8 +314,12 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     for (int attempt = 0; attempt < 4; attempt++) {
       final Map<String, String> headers = await _restHeaders();
+      // فهرس «بيانات» في جدول مستقل (sync_docs_drive) بلا عمود key.
+      final bool own = key == 'drive';
+      final String table = own ? 'sync_docs_drive' : 'sync_docs';
+      final String filter = own ? '' : 'key=eq.$key&';
       final http.Response get = await http
-          .get(Uri.parse('$kSyncUrl/rest/v1/sync_docs?key=eq.$key&select=data,version'), headers: headers)
+          .get(Uri.parse('$kSyncUrl/rest/v1/$table?${filter}select=data,version'), headers: headers)
           .timeout(const Duration(seconds: 20));
       if (get.statusCode >= 400) throw SyncException('${tr('خطأ من الخادم')} (${get.statusCode})');
       final List<dynamic> rows = jsonDecode(get.body) as List<dynamic>;
@@ -311,11 +336,12 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       if (remote == null || canonicalJson(remote) != mergedText) {
         final http.Response put = remote == null
             ? await http
-                .post(Uri.parse('$kSyncUrl/rest/v1/sync_docs'),
-                    headers: headers, body: jsonEncode(<String, dynamic>{'key': key, 'data': merged, 'version': 1}))
+                .post(Uri.parse('$kSyncUrl/rest/v1/$table'),
+                    headers: headers,
+                    body: jsonEncode(<String, dynamic>{if (!own) 'key': key, 'data': merged, 'version': 1}))
                 .timeout(const Duration(seconds: 20))
             : await http
-                .patch(Uri.parse('$kSyncUrl/rest/v1/sync_docs?key=eq.$key&version=eq.$version'),
+                .patch(Uri.parse('$kSyncUrl/rest/v1/$table?${filter}version=eq.$version'),
                     headers: headers,
                     body: jsonEncode(<String, dynamic>{'data': merged, 'version': version + 1, 'updated_at': DateTime.now().toUtc().toIso8601String()}))
                 .timeout(const Duration(seconds: 20));

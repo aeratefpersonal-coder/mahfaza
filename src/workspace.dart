@@ -101,18 +101,22 @@ List<Map<String, dynamic>> jsonList(Object? value) => value is List
 
 /// الأقسام الثلاثة معاً، مع حفظها في النسخة الاحتياطية واستعادتها.
 class Workspace {
-  Workspace({NotesStore? notes, TasksStore? tasks, CompaniesStore? companies})
+  Workspace({NotesStore? notes, TasksStore? tasks, CompaniesStore? companies, DriveStore? drive})
       : notes = notes ?? NotesStore(),
         tasks = tasks ?? TasksStore(),
-        companies = companies ?? CompaniesStore();
+        companies = companies ?? CompaniesStore(),
+        drive = drive ?? DriveStore();
 
   final NotesStore notes;
   final TasksStore tasks;
   final CompaniesStore companies;
 
-  Future<void> load() => Future.wait(<Future<void>>[notes.load(), tasks.load(), companies.load()]);
+  /// قسم «بيانات»: فهرس المجلدات والملفات (الملفات نفسها في مجلد البرنامج وعلى الخادم).
+  final DriveStore drive;
 
-  Future<void> flush() => Future.wait(<Future<void>>[notes.save(), tasks.save(), companies.save()]);
+  Future<void> load() => Future.wait(<Future<void>>[notes.load(), tasks.load(), companies.load(), drive.load()]);
+
+  Future<void> flush() => Future.wait(<Future<void>>[notes.save(), tasks.save(), companies.save(), drive.save()]);
 
   Map<String, dynamic> toBackup() => <String, dynamic>{
         'notes': notes.toJson(),
