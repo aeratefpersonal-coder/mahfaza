@@ -856,10 +856,7 @@ class _CompanyProfileState extends State<CompanyProfile> {
       ),
     ];
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        DeskHeader(
+    final Widget header = DeskHeader(
           leading: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
@@ -927,9 +924,8 @@ class _CompanyProfileState extends State<CompanyProfile> {
               ),
             ],
           ),
-        ),
-        Expanded(
-          child: Padding(
+        );
+    final Widget content = Padding(
             padding: EdgeInsets.fromLTRB(wide ? 28 : 12, 0, wide ? 28 : 12, wide ? 24 : 12),
             child: _tab == 3
                 ? CompanyStatsView(company: company)
@@ -945,9 +941,17 @@ class _CompanyProfileState extends State<CompanyProfile> {
                     query: _query,
                     onQuery: (String q) => setState(() => _query = q),
                   ),
-          ),
-        ),
-      ],
+          );
+    if (wide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[header, Expanded(child: content)],
+      );
+    }
+    // على الهاتف تتحرك الصفحة كلها مع التمرير: الجزء العلوي يصعد ويترك الشاشة كاملة للمحتوى.
+    return NestedScrollView(
+      headerSliverBuilder: (BuildContext context, bool _) => <Widget>[SliverToBoxAdapter(child: header)],
+      body: content,
     );
   }
 }
@@ -993,17 +997,33 @@ class _EntriesView extends StatelessWidget {
       selected: categoryFilter,
       onSelect: onCategoryFilter,
     );
-    if (wide) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Expanded(child: table),
-          const SizedBox(width: 18),
-          SizedBox(width: 340, child: SingleChildScrollView(child: breakdown)),
-        ],
-      );
-    }
-    return table;
+    if (!wide) return table;
+    // التحليل بجوار الجدول فقط إذا اتسعت المساحة، وإلا ينتقل تحته حتى لا يضيق الجدول.
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints c) {
+        if (c.maxWidth >= 1080) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(child: table),
+              const SizedBox(width: 18),
+              SizedBox(width: 320, child: SingleChildScrollView(child: breakdown)),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Expanded(child: table),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: math.min(260, c.maxHeight * 0.35)),
+              child: SingleChildScrollView(child: breakdown),
+            ),
+          ],
+        );
+      },
+    );
   }
 }
 
@@ -1041,6 +1061,10 @@ class _EntriesTable extends StatelessWidget {
     final double total = list.fold<double>(0, (double s, CompanyEntry e) => s + e.amount);
     final TextStyle head = TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: palette.textMuted);
 
+    return LayoutBuilder(builder: (BuildContext context, BoxConstraints c) {
+    final _TableMode mode = !wide || c.maxWidth < 520
+        ? _TableMode.compact
+        : (c.maxWidth < 760 ? _TableMode.noParty : _TableMode.full);
     return DeskPanel(
       padding: EdgeInsets.zero,
       child: Column(
@@ -1077,19 +1101,18 @@ class _EntriesTable extends StatelessWidget {
               ],
             ),
           ),
-          if (wide && list.isNotEmpty)
+          if (mode != _TableMode.compact && list.isNotEmpty)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              padding: const EdgeInsetsDirectional.fromSTEB(18, 10, 6, 10),
               color: palette.chip,
-              child: Row(
-                children: <Widget>[
-                  SizedBox(width: 120, child: Text('التاريخ', style: head)),
-                  SizedBox(width: 190, child: Text('البند', style: head)),
-                  Expanded(child: Text('البيان', style: head)),
-                  SizedBox(width: 150, child: Text(income ? 'العميل / الجهة' : 'المورد / الجهة', style: head)),
-                  SizedBox(width: 150, child: Text('المبلغ', style: head, textAlign: TextAlign.end)),
-                  const SizedBox(width: 44),
-                ],
+              child: _EntryColumns(
+                showParty: mode == _TableMode.full,
+                date: Text('التاريخ', style: head, maxLines: 1, overflow: TextOverflow.ellipsis),
+                category: Text('البند', style: head, maxLines: 1, overflow: TextOverflow.ellipsis),
+                note: Text('البيان', style: head, maxLines: 1, overflow: TextOverflow.ellipsis),
+                party: Text(income ? 'العميل / الجهة' : 'المورد / الجهة', style: head, maxLines: 1, overflow: TextOverflow.ellipsis),
+                amount: Text('المبلغ', style: head, textAlign: TextAlign.end, maxLines: 1),
+                menu: const SizedBox(),
               ),
             ),
           Expanded(
@@ -1117,7 +1140,7 @@ class _EntriesTable extends StatelessWidget {
                     itemCount: list.length,
                     separatorBuilder: (_, __) => Divider(height: 1, color: palette.divider),
                     itemBuilder: (BuildContext context, int i) =>
-                        _EntryRow(entry: list[i], wide: wide, currency: cur),
+                        _EntryRow(entry: list[i], mode: mode, currency: cur),
                   ),
           ),
           if (list.isNotEmpty)
@@ -1143,14 +1166,15 @@ class _EntriesTable extends StatelessWidget {
         ],
       ),
     );
+    });
   }
 }
 
 class _EntryRow extends StatefulWidget {
-  const _EntryRow({required this.entry, required this.wide, required this.currency});
+  const _EntryRow({required this.entry, required this.mode, required this.currency});
 
   final CompanyEntry entry;
-  final bool wide;
+  final _TableMode mode;
   final String currency;
 
   @override
@@ -1207,7 +1231,7 @@ class _EntryRowState extends State<_EntryRow> {
       ],
     );
 
-    if (!widget.wide) {
+    if (widget.mode == _TableMode.compact) {
       return ListTile(
         onTap: () => _action('edit'),
         leading: CircleAvatar(
@@ -1233,44 +1257,34 @@ class _EntryRowState extends State<_EntryRow> {
         child: Container(
           color: _hover ? fade(palette.textMuted, 0.06) : Colors.transparent,
           padding: const EdgeInsetsDirectional.fromSTEB(18, 6, 6, 6),
-          child: Row(
-            children: <Widget>[
-              SizedBox(
-                width: 120,
-                child: Text(AppDates.dayMonthYear(e.date), style: TextStyle(fontSize: 13.5, color: palette.textSecondary)),
-              ),
-              SizedBox(
-                width: 190,
-                child: Row(
-                  children: <Widget>[
-                    _ColorDot(colorIndex: cat?.colorIndex ?? 11, size: 10),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(cat?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 14, color: palette.textPrimary, fontWeight: FontWeight.w600)),
-                    ),
-                  ],
+          child: _EntryColumns(
+            showParty: widget.mode == _TableMode.full,
+            date: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(AppDates.dayMonthYear(e.date), maxLines: 1, style: TextStyle(fontSize: 13.5, color: palette.textSecondary)),
+            ),
+            category: Row(
+              children: <Widget>[
+                _ColorDot(colorIndex: cat?.colorIndex ?? 11, size: 10),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(cat?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14, color: palette.textPrimary, fontWeight: FontWeight.w600)),
                 ),
-              ),
-              Expanded(
-                child: Text(e.note.isEmpty ? '—' : e.note,
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: palette.textPrimary)),
-              ),
-              SizedBox(
-                width: 150,
-                child: Text(e.party.isEmpty ? '—' : e.party,
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, color: palette.textSecondary)),
-              ),
-              SizedBox(
-                width: 150,
-                child: Text(
-                  _money(context, e.amount, widget.currency),
-                  textAlign: TextAlign.end,
-                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: amountColor),
-                ),
-              ),
-              SizedBox(width: 44, child: menu),
-            ],
+              ],
+            ),
+            note: Text(e.note.isEmpty ? '—' : e.note,
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: palette.textPrimary)),
+            party: Text(e.party.isEmpty ? '—' : e.party,
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, color: palette.textSecondary)),
+            amount: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerEnd,
+              child: Text(_money(context, e.amount, widget.currency),
+                  maxLines: 1, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: amountColor)),
+            ),
+            menu: menu,
           ),
         ),
       ),
@@ -1844,6 +1858,10 @@ class _KeyboardScrollState extends State<_KeyboardScroll> {
 
   @override
   Widget build(BuildContext context) {
+    // على الهاتف: بلا متحكم خاص، حتى يتحرك مع الصفحة كلها (NestedScrollView).
+    if (MediaQuery.sizeOf(context).width < kDesktopBreakpoint) {
+      return widget.builder(PrimaryScrollController.of(context));
+    }
     final double page = MediaQuery.sizeOf(context).height * 0.8;
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
@@ -1867,6 +1885,41 @@ class _KeyboardScrollState extends State<_KeyboardScroll> {
           ),
         ),
       ),
+    );
+  }
+}
+
+enum _TableMode { full, noParty, compact }
+
+/// أعمدة جدول العمليات بنسب مرنة، فتتسع وتضيق مع النافذة دون أن يتكسر الكلام.
+class _EntryColumns extends StatelessWidget {
+  const _EntryColumns({
+    required this.showParty,
+    required this.date,
+    required this.category,
+    required this.note,
+    required this.party,
+    required this.amount,
+    required this.menu,
+  });
+
+  final bool showParty;
+  final Widget date, category, note, party, amount, menu;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: <Widget>[
+        Expanded(flex: 13, child: date),
+        const SizedBox(width: 10),
+        Expanded(flex: 17, child: category),
+        const SizedBox(width: 10),
+        Expanded(flex: 24, child: note),
+        if (showParty) ...<Widget>[const SizedBox(width: 10), Expanded(flex: 16, child: party)],
+        const SizedBox(width: 10),
+        Expanded(flex: 15, child: amount),
+        SizedBox(width: 44, child: menu),
+      ],
     );
   }
 }
