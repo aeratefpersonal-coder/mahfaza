@@ -856,10 +856,7 @@ class _CompanyProfileState extends State<CompanyProfile> {
       ),
     ];
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        DeskHeader(
+    final Widget header = DeskHeader(
           leading: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
@@ -927,9 +924,8 @@ class _CompanyProfileState extends State<CompanyProfile> {
               ),
             ],
           ),
-        ),
-        Expanded(
-          child: Padding(
+        );
+    final Widget content = Padding(
             padding: EdgeInsets.fromLTRB(wide ? 28 : 12, 0, wide ? 28 : 12, wide ? 24 : 12),
             child: _tab == 3
                 ? CompanyStatsView(company: company)
@@ -945,9 +941,17 @@ class _CompanyProfileState extends State<CompanyProfile> {
                     query: _query,
                     onQuery: (String q) => setState(() => _query = q),
                   ),
-          ),
-        ),
-      ],
+          );
+    if (wide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[header, Expanded(child: content)],
+      );
+    }
+    // على الهاتف تتحرك الصفحة كلها مع التمرير: الجزء العلوي يصعد ويترك الشاشة كاملة للمحتوى.
+    return NestedScrollView(
+      headerSliverBuilder: (BuildContext context, bool _) => <Widget>[SliverToBoxAdapter(child: header)],
+      body: content,
     );
   }
 }
@@ -1854,6 +1858,10 @@ class _KeyboardScrollState extends State<_KeyboardScroll> {
 
   @override
   Widget build(BuildContext context) {
+    // على الهاتف: بلا متحكم خاص، حتى يتحرك مع الصفحة كلها (NestedScrollView).
+    if (MediaQuery.sizeOf(context).width < kDesktopBreakpoint) {
+      return widget.builder(PrimaryScrollController.of(context));
+    }
     final double page = MediaQuery.sizeOf(context).height * 0.8;
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
