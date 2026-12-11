@@ -528,7 +528,6 @@ class _DrivePageState extends State<DrivePage> {
     final DriveStore store = context.workspace.drive;
     try {
       final List<PlatformFile> files = await FilePicker.pickFiles(
-        allowMultiple: true,
         type: images ? FileType.image : FileType.any,
       );
       final List<String> paths = files.map((PlatformFile f) => f.path).whereType<String>().toList();

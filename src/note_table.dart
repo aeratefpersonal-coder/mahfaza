@@ -1045,7 +1045,7 @@ class _NoteTableEditorState extends State<NoteTableEditor> {
     final Widget grid = Listener(
       // السحب بالماوس فوق الخلايا يحدد نطاقاً (أفقياً ورأسياً).
       onPointerDown: (PointerDownEvent e) {
-        if (widget.readOnly || e.kind != PointerDeviceKind.mouse) return;
+        if (widget.readOnly || e.kind != ui.PointerDeviceKind.mouse) return;
         _dragStart = _cellAt(e.localPosition, rtl);
         _dragging = false;
       },
