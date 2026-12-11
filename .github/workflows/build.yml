@@ -321,7 +321,8 @@ jobs:
       # منذ 28 أبريل 2026 لا تقبل Apple إلا النسخ المبنية بـ Xcode 26 أو أحدث
       - name: Select Xcode 26 or later
         run: |
-          current=$(xcodebuild -version | head -n 1 | awk '{print $2}')
+          # بدون head في نفس الأنبوب: xcodebuild يتوقف بخطأ «Broken pipe» إذا أُغلق الأنبوب قبله
+          current=$(xcodebuild -version | awk 'NR==1 {print $2}')
           if [ "${current%%.*}" -lt 26 ]; then
             candidate=$(printf '%s\n' /Applications/Xcode_2[6-9]*.app | grep -vi beta | grep -v '\*' | sort -V | tail -n 1 || true)
             if [ -z "$candidate" ]; then
