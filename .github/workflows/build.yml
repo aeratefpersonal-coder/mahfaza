@@ -42,9 +42,6 @@ defaults:
     shell: bash
 
 env:
-  # عنوان خادم المزامنة ومفتاحه العام (Supabase)، من أسرار المستودع
-  SYNC_URL: ${{ secrets.SUPABASE_URL }}
-  SYNC_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
   FONT_URL: https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexsansarabic
   PUBSPEC: |
     name: mahfazti
@@ -185,8 +182,7 @@ jobs:
         run: |
           flutter pub get
           flutter build apk --release \
-            --dart-define=SYNC_URL="$SYNC_URL" --dart-define=SYNC_KEY="$SYNC_KEY" \
-            --build-name="1.0.$GITHUB_RUN_NUMBER" --build-number="$GITHUB_RUN_NUMBER"
+           --build-name="1.0.$GITHUB_RUN_NUMBER" --build-number="$GITHUB_RUN_NUMBER"
           cp build/app/outputs/flutter-apk/app-release.apk Hesabati.apk
           ls -lh Hesabati.apk
 
@@ -450,8 +446,7 @@ jobs:
           EOF
           flutter pub get
           flutter build ipa --release \
-            --dart-define=SYNC_URL="$SYNC_URL" --dart-define=SYNC_KEY="$SYNC_KEY" \
-            --build-name="1.0.$GITHUB_RUN_NUMBER" --build-number="$GITHUB_RUN_NUMBER" \
+           --build-name="1.0.$GITHUB_RUN_NUMBER" --build-number="$GITHUB_RUN_NUMBER" \
             --export-options-plist="$RUNNER_TEMP/export.plist"
           ls -l build/ios/ipa
 
@@ -562,8 +557,7 @@ jobs:
         run: |
           flutter pub get
           flutter build windows --release \
-            --dart-define=SYNC_URL="$SYNC_URL" --dart-define=SYNC_KEY="$SYNC_KEY" \
-            --build-name="1.0.$GITHUB_RUN_NUMBER" --build-number="$GITHUB_RUN_NUMBER"
+           --build-name="1.0.$GITHUB_RUN_NUMBER" --build-number="$GITHUB_RUN_NUMBER"
           rel=build/windows/x64/runner/Release
           test -f "$rel/Hesabati.exe"
           # مكتبات Visual C++ بجانب البرنامج، حتى يعمل على أي جهاز دون تثبيت إضافي

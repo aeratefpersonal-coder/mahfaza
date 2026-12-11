@@ -7,11 +7,12 @@ part of '../main.dart';
 // الدمج ثلاثي على مستوى السجل: نقارن النسخة المحلية والنسخة على الخادم بآخر نسخة
 // تمت مزامنتها (الأساس)، فيُحفظ ما تغيّر في أي جهاز، وتنتقل الإضافات والحذف بين الأجهزة،
 // ولا يضيع شيء عند ربط جهاز جديد فيه بيانات (تُدمج مع الموجود على الخادم).
-// عنوان الخادم ومفتاحه العام يُمرَّران وقت البناء من أسرار GitHub (SUPABASE_URL / SUPABASE_ANON_KEY).
 // -----------------------------------------------------------------------------
 
-const String kSyncUrl = String.fromEnvironment('SYNC_URL');
-const String kSyncKey = String.fromEnvironment('SYNC_KEY');
+// مشروع Supabase «Private». المفتاح العام (publishable) مصمم ليكون داخل التطبيق؛ الحماية من سياسات RLS
+// التي لا تسمح لأي حساب إلا بقراءة وكتابة صفوفه. يمكن تغييرهما وقت البناء بـ --dart-define.
+const String kSyncUrl = String.fromEnvironment('SYNC_URL', defaultValue: 'https://zqtuwboonwilwkvgqhsp.supabase.co');
+const String kSyncKey = String.fromEnvironment('SYNC_KEY', defaultValue: 'sb_publishable_D_oezX4f1hs481AZJ6KVMg_P0Ib64tg');
 
 bool get syncConfigured => kSyncUrl.isNotEmpty && kSyncKey.isNotEmpty;
 
