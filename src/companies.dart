@@ -6,9 +6,21 @@ part of '../main.dart';
 // يضيفها المستخدم ويعدّلها، مع إجماليات وتحليل حسب البند لأي شهر أو سنة.
 // -----------------------------------------------------------------------------
 
+/// أقصى حجم للشعار قبل ترميزه (يُحفظ داخل بيانات الشركة فيُزامَن معها).
+const int kMaxLogoBytes = 300 * 1024;
+
 class Company {
-  Company({String? id, required this.name, this.colorIndex = 14, this.note = '', DateTime? createdAt})
-      : id = id ?? newId(),
+  Company({
+    String? id,
+    required this.name,
+    this.colorIndex = 14,
+    this.note = '',
+    this.address = '',
+    this.activity = '',
+    this.capital = 0,
+    this.logo = '',
+    DateTime? createdAt,
+  })  : id = id ?? newId(),
         createdAt = createdAt ?? DateTime.now();
 
   factory Company.fromJson(Map<String, dynamic> json) => Company(
@@ -16,6 +28,10 @@ class Company {
         name: jsonString(json['name'], 'شركة'),
         colorIndex: jsonInt(json['color'], 14),
         note: jsonString(json['note']),
+        address: jsonString(json['address']),
+        activity: jsonString(json['activity']),
+        capital: jsonDouble(json['capital']),
+        logo: jsonString(json['logo']),
         createdAt: jsonDate(json['createdAt']),
       );
 
@@ -23,15 +39,46 @@ class Company {
   String name;
   int colorIndex;
   String note;
+  String address;
+  String activity;
+
+  /// رأس مال التأسيس.
+  double capital;
+
+  /// الشعار مرمّزاً بـ base64 (فارغ إن لم يُرفع شعار).
+  String logo;
   final DateTime createdAt;
 
   String get initial => name.trim().isEmpty ? '؟' : name.trim().characters.first;
+
+  bool get hasDetails => activity.isNotEmpty || address.isNotEmpty || capital > 0;
+
+  Uint8List? _logoBytes;
+  String? _logoSource;
+
+  /// بايتات الشعار بعد فكّ الترميز، مع التخزين المؤقت حتى لا يُفكّ في كل إعادة رسم.
+  Uint8List? get logoBytes {
+    if (logo.isEmpty) return null;
+    if (!identical(_logoSource, logo)) {
+      _logoSource = logo;
+      try {
+        _logoBytes = base64Decode(logo);
+      } catch (_) {
+        _logoBytes = null;
+      }
+    }
+    return _logoBytes;
+  }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
         'name': name,
         'color': colorIndex,
         'note': note,
+        'address': address,
+        'activity': activity,
+        'capital': capital,
+        'logo': logo,
         'createdAt': createdAt.toIso8601String(),
       };
 }
@@ -136,6 +183,29 @@ class CompanyTotals {
   double get net => income - expense;
 }
 
+/// ميزانية شهرية لبند مصروفات في شركة. البند الواحد له ميزانية واحدة كحد أقصى.
+class CompanyBudget {
+  CompanyBudget({required this.companyId, required this.categoryId, required this.monthly});
+
+  factory CompanyBudget.fromJson(Map<String, dynamic> json) => CompanyBudget(
+        companyId: jsonString(json['companyId']),
+        categoryId: jsonString(json['categoryId']),
+        monthly: jsonDouble(json['monthly']),
+      );
+
+  final String companyId;
+  final String categoryId;
+
+  /// المبلغ المخصص للبند في الشهر الواحد.
+  double monthly;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'companyId': companyId,
+        'categoryId': categoryId,
+        'monthly': monthly,
+      };
+}
+
 class CompaniesStore extends JsonSectionStore {
   CompaniesStore() : super('hesabati.companies.v1');
 
@@ -160,6 +230,7 @@ class CompaniesStore extends JsonSectionStore {
   final List<Company> _companies = <Company>[];
   final List<CompanyCategory> _categories = <CompanyCategory>[];
   final List<CompanyEntry> _entries = <CompanyEntry>[];
+  final List<CompanyBudget> _budgets = <CompanyBudget>[];
 
   List<Company> get companies => List<Company>.unmodifiable(_companies);
 
@@ -168,6 +239,7 @@ class CompaniesStore extends JsonSectionStore {
     _companies.clear();
     _categories.clear();
     _entries.clear();
+    _budgets.clear();
   }
 
   @override
@@ -176,6 +248,7 @@ class CompaniesStore extends JsonSectionStore {
         'companies': _companies.map((Company c) => c.toJson()).toList(),
         'categories': _categories.map((CompanyCategory c) => c.toJson()).toList(),
         'entries': _entries.map((CompanyEntry e) => e.toJson()).toList(),
+        'budgets': _budgets.map((CompanyBudget b) => b.toJson()).toList(),
       };
 
   @override
@@ -184,6 +257,7 @@ class CompaniesStore extends JsonSectionStore {
     final Set<String> ids = _companies.map((Company c) => c.id).toSet();
     _categories.addAll(jsonList(json['categories']).map(CompanyCategory.fromJson).where((CompanyCategory c) => ids.contains(c.companyId)));
     _entries.addAll(jsonList(json['entries']).map(CompanyEntry.fromJson).where((CompanyEntry e) => ids.contains(e.companyId)));
+    _budgets.addAll(jsonList(json['budgets']).map(CompanyBudget.fromJson).where((CompanyBudget b) => ids.contains(b.companyId)));
   }
 
   @override
@@ -195,6 +269,31 @@ class CompaniesStore extends JsonSectionStore {
         e.categoryId = otherCategory(e.companyId, e.type).id;
       }
     }
+    // الميزانية لبند موجود فقط.
+    _budgets.removeWhere((CompanyBudget b) => categoryById(b.categoryId) == null);
+  }
+
+  // ---------------------------------------------------------------------------
+  // الميزانيات
+  // ---------------------------------------------------------------------------
+
+  List<CompanyBudget> budgetsOf(String companyId) =>
+      _budgets.where((CompanyBudget b) => b.companyId == companyId).toList();
+
+  double? monthlyBudget(String categoryId) {
+    for (final CompanyBudget b in _budgets) {
+      if (b.categoryId == categoryId) return b.monthly;
+    }
+    return null;
+  }
+
+  /// يضبط الميزانية الشهرية للبند؛ القيمة صفر أو أقل تلغي الميزانية.
+  void setMonthlyBudget(String companyId, String categoryId, double monthly) {
+    _budgets.removeWhere((CompanyBudget b) => b.categoryId == categoryId);
+    if (monthly > 0) {
+      _budgets.add(CompanyBudget(companyId: companyId, categoryId: categoryId, monthly: monthly));
+    }
+    changed();
   }
 
   Company? byId(String? id) {
@@ -233,6 +332,7 @@ class CompaniesStore extends JsonSectionStore {
     _companies.remove(company);
     _categories.removeWhere((CompanyCategory c) => c.companyId == company.id);
     _entries.removeWhere((CompanyEntry e) => e.companyId == company.id);
+    _budgets.removeWhere((CompanyBudget b) => b.companyId == company.id);
     changed();
   }
 
@@ -300,6 +400,7 @@ class CompaniesStore extends JsonSectionStore {
       }
     }
     _categories.remove(category);
+    _budgets.removeWhere((CompanyBudget b) => b.categoryId == category.id);
     changed();
     return moved;
   }
@@ -405,6 +506,13 @@ class CompanyAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Color color = AppSwatches.at(company.colorIndex);
+    final Uint8List? logo = company.logoBytes;
+    if (logo != null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(size * 0.32),
+        child: Image.memory(logo, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true),
+      );
+    }
     return Container(
       width: size,
       height: size,
@@ -661,38 +769,221 @@ class _CompanyCard extends StatelessWidget {
   }
 }
 
+Uint8List? _decodeLogo(String logo) {
+  if (logo.isEmpty) return null;
+  try {
+    return base64Decode(logo);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// تحديد الميزانية الشهرية لكل بند مصروفات في الشركة.
+Future<void> showBudgetEditor(BuildContext context, Company company) {
+  final CompaniesStore store = context.workspace.companies;
+  final List<CompanyCategory> cats = store.categories(company.id, TxType.expense);
+  final Map<String, TextEditingController> controllers = <String, TextEditingController>{
+    for (final CompanyCategory c in cats)
+      c.id: TextEditingController(
+        text: (store.monthlyBudget(c.id) ?? 0) > 0 ? Fmt.plain(store.monthlyBudget(c.id)!) : '',
+      ),
+  };
+  return showDialog<void>(
+    context: context,
+    builder: (BuildContext dialogContext) => AlertDialog(
+      title: const Text('الميزانية الشهرية للبنود'),
+      content: SizedBox(
+        width: 460,
+        height: 420,
+        child: ListView(
+          children: <Widget>[
+            Text('اكتب المبلغ المخصص لكل بند في الشهر الواحد. اترك الحقل فارغاً لإلغاء ميزانية البند.',
+                style: TextStyle(fontSize: 12.5, color: dialogContext.palette.textMuted)),
+            const SizedBox(height: 12),
+            for (final CompanyCategory c in cats)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: TextField(
+                  controller: controllers[c.id],
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(labelText: c.name, suffixText: dialogContext.walletRead.currency),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('إلغاء')),
+        FilledButton(
+          onPressed: () {
+            for (final CompanyCategory c in cats) {
+              final double value = double.tryParse(controllers[c.id]!.text.trim().replaceAll(',', '')) ?? 0;
+              store.setMonthlyBudget(company.id, c.id, value);
+            }
+            Navigator.of(dialogContext).pop();
+          },
+          child: const Text('حفظ'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// شريط بيانات الشركة التفصيلية (النشاط، العنوان، رأس المال) داخل ملفها.
+class _CompanyDetailsStrip extends StatelessWidget {
+  const _CompanyDetailsStrip({required this.company, required this.currency});
+
+  final Company company;
+  final String currency;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = context.palette;
+    Widget item(String label, String value) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text('${tr(label)}: ', style: TextStyle(fontSize: 12.5, color: palette.textMuted)),
+            Flexible(
+              child: Text(value,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: palette.textPrimary)),
+            ),
+          ],
+        );
+    return Wrap(
+      spacing: 24,
+      runSpacing: 8,
+      children: <Widget>[
+        if (company.activity.isNotEmpty) item('النشاط', company.activity),
+        if (company.address.isNotEmpty) item('عنوان الشركة', company.address),
+        if (company.capital > 0) item('رأس مال التأسيس', _money(context, company.capital, currency)),
+      ],
+    );
+  }
+}
+
 /// إنشاء شركة أو تعديل بياناتها.
 Future<Company?> showCompanyEditor(BuildContext context, {Company? company}) async {
   final CompaniesStore store = context.workspace.companies;
   final TextEditingController name = TextEditingController(text: company?.name ?? '');
   final TextEditingController note = TextEditingController(text: company?.note ?? '');
+  final TextEditingController address = TextEditingController(text: company?.address ?? '');
+  final TextEditingController activity = TextEditingController(text: company?.activity ?? '');
+  final TextEditingController capital = TextEditingController(
+      text: (company?.capital ?? 0) > 0 ? Fmt.plain(company!.capital) : '');
   int color = company?.colorIndex ?? 14;
+  String logo = company?.logo ?? '';
+  String? logoError;
   return showDialog<Company>(
     context: context,
     builder: (BuildContext dialogContext) => StatefulBuilder(
       builder: (BuildContext context, StateSetter setState) {
+        double parseCapital() => double.tryParse(capital.text.trim().replaceAll(',', '')) ?? 0;
+
+        void applyDetails(Company c) {
+          c
+            ..name = name.text.trim()
+            ..note = note.text.trim()
+            ..colorIndex = color
+            ..address = address.text.trim()
+            ..activity = activity.text.trim()
+            ..capital = parseCapital()
+            ..logo = logo;
+        }
+
         void save() {
           if (name.text.trim().isEmpty) return;
           if (company == null) {
-            Navigator.of(dialogContext).pop(store.addCompany(name.text, colorIndex: color, note: note.text));
+            final Company created = store.addCompany(name.text, colorIndex: color, note: note.text);
+            applyDetails(created);
+            store.updateCompany(created);
+            Navigator.of(dialogContext).pop(created);
           } else {
-            company
-              ..name = name.text.trim()
-              ..note = note.text.trim()
-              ..colorIndex = color;
+            applyDetails(company);
             store.updateCompany(company);
             Navigator.of(dialogContext).pop(company);
           }
         }
 
+        Future<void> pickLogo() async {
+          try {
+            final List<PlatformFile> files = await FilePicker.pickFiles(type: FileType.image, withData: true);
+            if (files.isEmpty) return;
+            final Uint8List? bytes = files.first.bytes;
+            if (bytes == null) {
+              setState(() => logoError = 'تعذّر قراءة الصورة');
+            } else if (bytes.length > kMaxLogoBytes) {
+              setState(() => logoError = 'حجم الشعار أكبر من 300 كيلوبايت، اختر صورة أصغر');
+            } else {
+              setState(() {
+                logo = base64Encode(bytes);
+                logoError = null;
+              });
+            }
+          } catch (e) {
+            debugPrint('Hesabati: failed to pick company logo: $e');
+            setState(() => logoError = 'تعذّر فتح الصورة');
+          }
+        }
+
+        final AppPalette palette = context.palette;
+        final Uint8List? logoPreview = _decodeLogo(logo);
+
         return AlertDialog(
           title: Text(company == null ? 'شركة جديدة' : 'بيانات الشركة'),
           content: SizedBox(
             width: 460,
-            child: Column(
+            child: SingleChildScrollView(
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Container(
+                      width: 64,
+                      height: 64,
+                      alignment: Alignment.center,
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        color: palette.chip,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: palette.cardBorder),
+                      ),
+                      child: logoPreview == null
+                          ? Icon(Icons.image_outlined, color: palette.textMuted)
+                          : Image.memory(logoPreview, width: 64, height: 64, fit: BoxFit.cover),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Wrap(
+                        spacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: <Widget>[
+                          TextButton.icon(
+                            onPressed: pickLogo,
+                            icon: const Icon(Icons.upload_rounded, size: 18),
+                            label: Text(logo.isEmpty ? 'رفع شعار' : 'تغيير الشعار'),
+                          ),
+                          if (logo.isNotEmpty)
+                            TextButton(
+                              onPressed: () => setState(() {
+                                logo = '';
+                                logoError = null;
+                              }),
+                              child: const Text('إزالة'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (logoError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(logoError!, style: TextStyle(fontSize: 12.5, color: palette.expenseText)),
+                  ),
+                const SizedBox(height: 12),
                 TextField(
                   controller: name,
                   autofocus: true,
@@ -702,7 +993,23 @@ Future<Company?> showCompanyEditor(BuildContext context, {Company? company}) asy
                 const SizedBox(height: 12),
                 TextField(
                   controller: note,
-                  decoration: const InputDecoration(labelText: 'وصف مختصر (اختياري)', hintText: 'النشاط، الفرع...'),
+                  decoration: const InputDecoration(labelText: 'وصف مختصر (اختياري)', hintText: 'الفرع، ملاحظة...'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: activity,
+                  decoration: const InputDecoration(labelText: 'النشاط', hintText: 'مثال: معمل تحاليل طبية'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: address,
+                  decoration: const InputDecoration(labelText: 'العنوان'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: capital,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(labelText: 'رأس مال التأسيس', suffixText: context.walletRead.currency),
                 ),
                 const SizedBox(height: 16),
                 const Text('اللون'),
@@ -717,6 +1024,7 @@ Future<Company?> showCompanyEditor(BuildContext context, {Company? company}) asy
                     ),
                   ),
               ],
+            ),
             ),
           ),
           actions: <Widget>[
@@ -883,6 +1191,10 @@ class _CompanyProfileState extends State<CompanyProfile> {
           bottom: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
+              if (company.hasDetails) ...<Widget>[
+                _CompanyDetailsStrip(company: company, currency: context.walletRead.currency),
+                const SizedBox(height: 12),
+              ],
               if (!wide) ...<Widget>[periodControls, const SizedBox(height: 12)],
               if (wide)
                 Row(
