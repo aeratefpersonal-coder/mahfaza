@@ -907,19 +907,23 @@ Future<Company?> showCompanyEditor(BuildContext context, {Company? company}) asy
 
         Future<void> pickLogo() async {
           try {
-            final List<PlatformFile> files = await FilePicker.pickFiles(type: FileType.image, withData: true);
+            final List<PlatformFile> files = await FilePicker.pickFiles(type: FileType.image);
             if (files.isEmpty) return;
-            final Uint8List? bytes = files.first.bytes;
-            if (bytes == null) {
+            final String? path = files.first.path;
+            if (path == null) {
               setState(() => logoError = 'تعذّر قراءة الصورة');
-            } else if (bytes.length > kMaxLogoBytes) {
-              setState(() => logoError = 'حجم الشعار أكبر من 300 كيلوبايت، اختر صورة أصغر');
-            } else {
-              setState(() {
-                logo = base64Encode(bytes);
-                logoError = null;
-              });
+              return;
             }
+            final io.File source = io.File(path);
+            if (await source.length() > kMaxLogoBytes) {
+              setState(() => logoError = 'حجم الشعار أكبر من 300 كيلوبايت، اختر صورة أصغر');
+              return;
+            }
+            final Uint8List bytes = await source.readAsBytes();
+            setState(() {
+              logo = base64Encode(bytes);
+              logoError = null;
+            });
           } catch (e) {
             debugPrint('Hesabati: failed to pick company logo: $e');
             setState(() => logoError = 'تعذّر فتح الصورة');
