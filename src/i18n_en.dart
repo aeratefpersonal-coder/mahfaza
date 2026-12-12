@@ -784,6 +784,12 @@ const Map<String, String> _kEnPlain = <String, String>{
   'تعيين كلمة مرور': 'Set a password',
   'أفلت الملفات هنا لإضافتها': 'Drop files here to add them',
   'اضغط «جديد» أو اسحب ملفات من مجلدات ويندوز وأفلتها هنا.': 'Click “New” or drag files from Windows folders and drop them here.',
+  'شاشة الدخول (علامة مائية)': 'Sign-in screen (watermark)',
+  'علامة مائية لشاشة الدخول': 'Sign-in screen watermark',
+  'تعذر التحقق بالبصمة 3 مرات. اكتب كلمة المرور': 'Biometric check failed 3 times. Enter your password',
+  'كلمة المرور أو رمز الاسترداد غير صحيح': 'Incorrect password or recovery code',
+  'كلمة المرور أو رمز الاسترداد': 'Password or recovery code',
+  'اكتب كلمة المرور لفتح البرنامج. وإن نسيتها، اكتب رمز الاسترداد الذي ظهر لك عند تفعيل القفل (سيُلغى القفل، وتضع كلمة مرور جديدة من الإعدادات).': 'Enter your password to unlock. If you forgot it, enter the recovery code shown when you turned on the lock (the lock will be removed and you can set a new password in Settings).',
 };
 
 const List<List<String>> _kEnPatterns = <List<String>>[

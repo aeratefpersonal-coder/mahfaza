@@ -343,7 +343,8 @@ class _LockGateState extends State<LockGate> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: appLock,
+      // اللغة أيضاً: زر English/عربي في شاشة الدخول يعيد بناءها باللغة الجديدة فوراً.
+      listenable: Listenable.merge(<Listenable>[appLock, appLanguage]),
       builder: (BuildContext context, Widget? child) {
         final bool locked = appLock.locked;
         return Listener(
@@ -366,6 +367,7 @@ class _LockGateState extends State<LockGate> {
               if (locked)
                 HeroControllerScope.none(
                   child: Navigator(
+                    key: ValueKey<String>('lock-${appLanguage.code}'),
                     onGenerateRoute: (RouteSettings settings) =>
                         PageRouteBuilder<void>(pageBuilder: (_, __, ___) => const LockScreen()),
                   ),
@@ -394,9 +396,18 @@ class _LockScreenState extends State<LockScreen> {
   String? _error;
   Timer? _ticker;
 
+  int _bioFails = 0;
+
   Future<void> _device() async {
     final bool ok = await appLock.unlockWithDevice();
-    if (!ok && mounted) setState(() => _error = 'لم يتم التحقق. حاول مرة أخرى');
+    if (ok || !mounted) return;
+    setState(() {
+      _bioFails++;
+      _error = _bioFails >= 3 && appLock.hasPassword
+          ? tr('تعذر التحقق بالبصمة 3 مرات. اكتب كلمة المرور')
+          : tr('لم يتم التحقق. حاول مرة أخرى');
+    });
+    if (_bioFails >= 3 && appLock.hasPassword) _focus.requestFocus();
   }
 
   @override
@@ -448,14 +459,20 @@ class _LockScreenState extends State<LockScreen> {
                 busy = true;
                 error = null;
               });
-              final bool done = await appLock.recover(code.text);
+              // الخانة تقبل كلمة المرور نفسها أو رمز الاسترداد.
+              bool done = false;
+              if (appLock.hasPassword && await appLock.unlock(code.text)) {
+                if (dialogContext.mounted) Navigator.of(dialogContext).pop(false);
+                return;
+              }
+              done = await appLock.recover(code.text);
               if (!dialogContext.mounted) return;
               if (done) {
                 Navigator.of(dialogContext).pop(true);
               } else {
                 setLocal(() {
                   busy = false;
-                  error = 'رمز الاسترداد غير صحيح';
+                  error = appLock.hasPassword ? 'كلمة المرور أو رمز الاسترداد غير صحيح' : 'رمز الاسترداد غير صحيح';
                 });
               }
             }
@@ -468,14 +485,24 @@ class _LockScreenState extends State<LockScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    const Text('أدخل رمز الاسترداد الذي ظهر لك عند تفعيل القفل. سيُلغى القفل، ويمكنك بعدها وضع كلمة مرور جديدة من الإعدادات.'),
+                    Text(appLock.hasPassword
+                        ? 'اكتب كلمة المرور لفتح البرنامج. وإن نسيتها، اكتب رمز الاسترداد الذي ظهر لك عند تفعيل القفل (سيُلغى القفل، وتضع كلمة مرور جديدة من الإعدادات).'
+                        : 'أدخل رمز الاسترداد الذي ظهر لك عند تفعيل القفل. سيُلغى القفل، ويمكنك بعدها وضع كلمة مرور جديدة من الإعدادات.'),
                     const SizedBox(height: 14),
                     TextField(
                       controller: code,
                       autofocus: true,
-                      textCapitalization: TextCapitalization.characters,
+                      obscureText: appLock.hasPassword,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      keyboardType: TextInputType.visiblePassword,
+                      textCapitalization: appLock.hasPassword ? TextCapitalization.none : TextCapitalization.characters,
                       textDirection: TextDirection.ltr,
-                      decoration: InputDecoration(labelText: 'رمز الاسترداد', hintText: 'XXXX-XXXX-XXXX', errorText: error),
+                      decoration: InputDecoration(
+                        labelText: appLock.hasPassword ? 'كلمة المرور أو رمز الاسترداد' : 'رمز الاسترداد',
+                        hintText: appLock.hasPassword ? null : 'XXXX-XXXX-XXXX',
+                        errorText: error,
+                      ),
                       onSubmitted: (_) => go(),
                     ),
                   ],
@@ -687,7 +714,7 @@ class _LockScreenState extends State<LockScreen> {
                       children: <Widget>[
                         const m.Text('Private',
                             style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: 0.5)),
-                        m.Text(isEnglish ? 'حساباتي' : 'PRIVATE',
+                        m.Text(isEnglish ? 'PERSONAL & BUSINESS' : 'حساباتي',
                             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.gold.withValues(alpha: 0.9), letterSpacing: 2)),
                       ],
                     ),
@@ -711,6 +738,39 @@ class _LockScreenState extends State<LockScreen> {
       child: Stack(
         children: <Widget>[
           Positioned(top: 0, left: 0, right: 0, child: header),
+          // علامة مائية يختارها المستخدم من الإعدادات ← خلفيات الأقسام.
+          if (appBackgrounds.of(AppBackgrounds.lockMark).hasImage)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: size.height * 0.36,
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: (appBackgrounds.of(AppBackgrounds.lockMark).visibility * 0.6).clamp(0.05, 0.6),
+                  child: ShaderMask(
+                    // تتلاشى الصورة من أعلاها حتى لا تزاحم بطاقة الدخول
+                    shaderCallback: (Rect r) => const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: <Color>[Colors.transparent, Colors.white, Colors.white],
+                      stops: <double>[0, 0.35, 1],
+                    ).createShader(r),
+                    blendMode: BlendMode.dstIn,
+                    child: Image(
+                      image: ResizeImage(
+                        FileImage(io.File(appBackgrounds.of(AppBackgrounds.lockMark).path!)),
+                        width: 1400,
+                        policy: ResizeImagePolicy.fit,
+                      ),
+                      fit: BoxFit.contain,
+                      alignment: Alignment.bottomCenter,
+                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Positioned.fill(
             child: SafeArea(
               child: SingleChildScrollView(
