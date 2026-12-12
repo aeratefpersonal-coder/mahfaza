@@ -83,12 +83,30 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
   /// قفل الجهاز نفسه: Windows Hello على الكمبيوتر، وFace ID أو البصمة على الهاتف.
   bool get deviceMode => _record?['mode'] == 'device';
 
+  /// يوجد كلمة مرور للبرنامج.
+  bool get hasPassword => _record?['hash'] is String;
+
+  /// الدخول ببصمة الوجه / Windows Hello مفعّل (بجانب كلمة المرور أو وحده في الإصدارات السابقة).
+  bool get bioEnabled => deviceMode || _record?['bio'] == true;
+
+  Future<void> setBio(bool value) async {
+    final Map<String, dynamic>? rec = _record;
+    if (rec == null) return;
+    rec['bio'] = value;
+    await _save();
+    notifyListeners();
+  }
+
   static String get deviceAuthName => switch (defaultTargetPlatform) {
         TargetPlatform.windows => 'Windows Hello',
-        TargetPlatform.iOS => 'Face ID',
+        TargetPlatform.iOS => tr('بصمة الوجه'),
         TargetPlatform.macOS => 'Touch ID',
-        _ => 'بصمة الجهاز',
+        _ => tr('البصمة'),
       };
+
+  static IconData get deviceAuthIcon => defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.windows
+      ? Icons.face_retouching_natural_rounded
+      : Icons.fingerprint_rounded;
 
   static Future<bool> deviceSupported() async {
     if (kIsWeb) return false;
@@ -158,12 +176,13 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// يفعّل القفل أو يغيّر كلمة المرور. يعيد رمز الاسترداد الجديد ليحفظه المستخدم.
-  Future<String> setPassword(String password) async {
+  Future<String> setPassword(String password, {bool bio = false}) async {
     final String recovery = _newRecovery();
     final String salt = _randomBase64(16);
     final String recoverySalt = _randomBase64(16);
     _record = <String, dynamic>{
       'mode': 'password',
+      if (bio) 'bio': true,
       'salt': salt,
       'iterations': _iterations,
       'hash': await compute(_hashArgs, <Object>[password, salt, _iterations]),
@@ -383,7 +402,6 @@ class _LockScreenState extends State<LockScreen> {
   @override
   void initState() {
     super.initState();
-    if (appLock.deviceMode) WidgetsBinding.instance.addPostFrameCallback((_) => _device());
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && appLock.waitRemaining > Duration.zero) setState(() {});
     });
@@ -484,97 +502,248 @@ class _LockScreenState extends State<LockScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final AppPalette palette = context.palette;
     final Duration wait = appLock.waitRemaining;
     final bool blocked = wait > Duration.zero;
-    return Material(
-      color: Theme.of(context).scaffoldBackgroundColor,
-      child: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  const Center(child: AppLogo(size: 76)),
-                  const SizedBox(height: 18),
-                  Text('Private',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: palette.textPrimary)),
-                  const SizedBox(height: 4),
-                  Text(
-                      appLock.deviceMode
-                          ? '${tr('البرنامج مقفل. افتحه بـ')} ${AppLock.deviceAuthName}'
-                          : 'البرنامج مقفل. أدخل كلمة المرور للمتابعة',
-                      textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: palette.textMuted)),
-                  if (appLock.deviceMode) ...<Widget>[
-                    const SizedBox(height: 26),
-                    FilledButton.icon(
-                      onPressed: _device,
-                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
-                      icon: Icon(defaultTargetPlatform == TargetPlatform.windows
-                          ? Icons.face_retouching_natural_rounded
-                          : Icons.fingerprint_rounded),
-                      label: Text('${tr('فتح بـ')} ${AppLock.deviceAuthName}'),
-                    ),
-                    if (_error != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: Text(_error!,
-                            textAlign: TextAlign.center, style: TextStyle(color: palette.expenseText, fontSize: 13)),
-                      ),
-                    const SizedBox(height: 8),
-                  ] else ...<Widget>[
-                  const SizedBox(height: 26),
-                  TextField(
-                    controller: _password,
-                    focusNode: _focus,
-                    autofocus: true,
-                    obscureText: _obscure,
-                    enabled: !blocked,
-                    enableSuggestions: false,
-                    autocorrect: false,
-                    keyboardType: TextInputType.visiblePassword,
-                    onSubmitted: (_) => _submit(),
-                    decoration: InputDecoration(
-                      labelText: 'كلمة المرور',
-                      prefixIcon: const Icon(Icons.key_rounded),
-                      errorText: blocked ? 'محاولات خاطئة كثيرة. انتظر ${wait.inSeconds + 1} ثانية' : _error,
-                      suffixIcon: IconButton(
-                        tooltip: _obscure ? 'إظهار' : 'إخفاء',
-                        onPressed: () => setState(() => _obscure = !_obscure),
-                        icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton.icon(
-                    onPressed: _busy || blocked ? null : _submit,
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-                    icon: _busy
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.lock_open_rounded),
-                    label: const Text('فتح'),
-                  ),
-                  const SizedBox(height: 8),
-                  ],
-                  TextButton(
-                    onPressed: _forgot,
-                    child: Text(appLock.deviceMode
-                        ? '${tr('لا يعمل')} ${AppLock.deviceAuthName}${tr('؟ استخدم رمز الاسترداد')}'
-                        : 'نسيت كلمة المرور؟'),
-                  ),
-                ],
-              ),
-            ),
+    final bool dark = context.isDark;
+    final bool password = appLock.hasPassword;
+    final bool bio = appLock.bioEnabled;
+    final Size size = MediaQuery.sizeOf(context);
+    final double headerHeight = math.min(300, size.height * 0.32);
+    final Color cardColor = dark ? const Color(0xFF141416) : Colors.white;
+    final Color fieldColor = dark ? const Color(0xFF1C1C1F) : const Color(0xFFF7F7F8);
+    final Color fieldBorder = dark ? const Color(0xFF2C2C30) : const Color(0xFFE2E2E5);
+    final Color textMain = dark ? const Color(0xFFF2F2F2) : const Color(0xFF1C1C1E);
+    final Color textSoft = dark ? const Color(0xFFA0A0A8) : const Color(0xFF6B6B73);
+    const Color brand = AppColors.lapis;
+
+    final bool canSubmit = _hasText && !_busy && !blocked;
+
+    final Widget passwordField = TextField(
+      controller: _password,
+      focusNode: _focus,
+      obscureText: _obscure,
+      enabled: !blocked,
+      enableSuggestions: false,
+      autocorrect: false,
+      keyboardType: TextInputType.visiblePassword,
+      style: TextStyle(fontSize: 17, color: textMain),
+      onChanged: (_) => setState(() {}),
+      onSubmitted: (_) => _submit(),
+      decoration: InputDecoration(
+        hintText: 'كلمة المرور',
+        hintStyle: TextStyle(color: textSoft, fontSize: 16),
+        filled: true,
+        fillColor: fieldColor,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 22),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: fieldBorder)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: fieldBorder)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: brand, width: 1.6)),
+        suffixIcon: Padding(
+          padding: const EdgeInsetsDirectional.only(end: 8),
+          child: IconButton(
+            tooltip: _obscure ? 'إظهار' : 'إخفاء',
+            onPressed: () => setState(() => _obscure = !_obscure),
+            icon: Icon(_obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: textSoft),
           ),
         ),
       ),
     );
+
+    final Widget signInButton = SizedBox(
+      height: 58,
+      child: FilledButton(
+        onPressed: canSubmit ? _submit : null,
+        style: FilledButton.styleFrom(
+          backgroundColor: brand,
+          disabledBackgroundColor: fade(brand, dark ? 0.35 : 0.28),
+          disabledForegroundColor: Colors.white.withValues(alpha: 0.75),
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+        ),
+        child: _busy
+            ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+            : const Text('تسجيل الدخول'),
+      ),
+    );
+
+    final Widget bioButton = SizedBox(
+      height: 58,
+      child: FilledButton.icon(
+        onPressed: _busy ? null : _device,
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.lapisDeep,
+          foregroundColor: AppColors.gold,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+        ),
+        icon: Icon(AppLock.deviceAuthIcon, size: 28),
+        label: FittedBox(child: Text(AppLock.deviceAuthName)),
+      ),
+    );
+
+    final Widget card = Container(
+      padding: const EdgeInsets.fromLTRB(26, 30, 26, 26),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: <BoxShadow>[BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.5 : 0.10), blurRadius: 30, offset: const Offset(0, 10))],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text('${tr('مرحبًا بك في')} Private', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: textMain)),
+          const SizedBox(height: 6),
+          Text(password ? 'أدخل كلمة المرور للمتابعة' : '${tr('افتح البرنامج بـ')} ${AppLock.deviceAuthName}',
+              style: TextStyle(fontSize: 14, color: textSoft)),
+          const SizedBox(height: 22),
+          if (password) ...<Widget>[
+            passwordField,
+            if (blocked || _error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(
+                  blocked ? '${tr('محاولات خاطئة كثيرة. انتظر')} ${wait.inSeconds + 1} ${tr('ثانية')}' : _error!,
+                  style: TextStyle(color: context.palette.expenseText, fontSize: 13.5),
+                ),
+              ),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: _forgot,
+                style: TextButton.styleFrom(foregroundColor: textSoft, padding: const EdgeInsets.symmetric(vertical: 12)),
+                child: const Text('نسيت كلمة المرور؟', style: TextStyle(fontSize: 15)),
+              ),
+            ),
+            const SizedBox(height: 6),
+            if (bio)
+              Row(
+                children: <Widget>[
+                  Expanded(flex: 11, child: signInButton),
+                  const SizedBox(width: 12),
+                  Expanded(flex: 9, child: bioButton),
+                ],
+              )
+            else
+              signInButton,
+          ] else ...<Widget>[
+            bioButton,
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(_error!, style: TextStyle(color: context.palette.expenseText, fontSize: 13.5)),
+              ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: _forgot,
+              style: TextButton.styleFrom(foregroundColor: textSoft),
+              child: Text('${tr('لا يعمل')} ${AppLock.deviceAuthName}${tr('؟ استخدم رمز الاسترداد')}'),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    final Widget header = ClipPath(
+      clipper: _WaveClipper(),
+      child: Container(
+        height: headerHeight + 60,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: AlignmentDirectional.topStart,
+            end: AlignmentDirectional.bottomEnd,
+            colors: <Color>[AppColors.lapisDeep, AppColors.lapis, AppColors.lapisLight],
+          ),
+        ),
+        child: Stack(
+          children: <Widget>[
+            // لمعة ذهبية خفيفة في الخلفية
+            PositionedDirectional(
+              end: -60,
+              top: -40,
+              child: Container(
+                width: 260,
+                height: 260,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(colors: <Color>[AppColors.gold.withValues(alpha: 0.22), Colors.transparent]),
+                ),
+              ),
+            ),
+            SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: <Widget>[
+                    const AppLogo(size: 54),
+                    const SizedBox(width: 12),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        const m.Text('Private',
+                            style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: 0.5)),
+                        m.Text(isEnglish ? 'حساباتي' : 'PRIVATE',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.gold.withValues(alpha: 0.9), letterSpacing: 2)),
+                      ],
+                    ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () => appLanguage.setEnglish(!isEnglish),
+                      style: TextButton.styleFrom(foregroundColor: Colors.white),
+                      child: m.Text(isEnglish ? 'عربي' : 'English', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return Material(
+      color: dark ? const Color(0xFF050505) : const Color(0xFFF7F7F8),
+      child: Stack(
+        children: <Widget>[
+          Positioned(top: 0, left: 0, right: 0, child: header),
+          Positioned.fill(
+            child: SafeArea(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(18, headerHeight - 70, 18, 24),
+                child: Center(
+                  child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: card),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
+
+  bool get _hasText => _password.text.isNotEmpty;
+}
+
+/// الحافة السفلية المنحنية لرأس شاشة الدخول.
+class _WaveClipper extends CustomClipper<Path> {
+  @override
+  Path getClip(Size size) {
+    final double h = size.height;
+    return Path()
+      ..lineTo(0, h - 70)
+      ..quadraticBezierTo(size.width * 0.30, h - 10, size.width * 0.62, h - 34)
+      ..quadraticBezierTo(size.width * 0.85, h - 52, size.width, h - 96)
+      ..lineTo(size.width, 0)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(_WaveClipper oldClipper) => false;
 }
 
 // -----------------------------------------------------------------------------
@@ -758,53 +927,30 @@ Future<void> showRecoveryCode(BuildContext context, String code) {
   );
 }
 
-/// يعرض طريقتي القفل: قفل الجهاز (موصى به) أو كلمة مرور خاصة بالبرنامج.
-Future<bool?> _chooseDeviceLock(BuildContext context) {
-  final String name = AppLock.deviceAuthName;
-  return showDialog<bool>(
+/// يسأل: هل يُضاف الدخول بالبصمة/Windows Hello بجانب كلمة المرور؟
+Future<bool> _askBio(BuildContext context) async {
+  final bool? yes = await showDialog<bool>(
     context: context,
-    builder: (BuildContext dialogContext) => SimpleDialog(
-      title: const Text('طريقة فتح البرنامج'),
-      children: <Widget>[
-        SimpleDialogOption(
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: ListTile(
-            leading: const Icon(Icons.fingerprint_rounded, size: 30),
-            title: Text('$name ${tr('(موصى به)')}'),
-            subtitle: const Text('بالوجه أو البصمة أو رمز PIN الخاص بالجهاز، بدون كلمة مرور جديدة تحفظها'),
-          ),
-        ),
-        SimpleDialogOption(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: const ListTile(
-            leading: Icon(Icons.password_rounded, size: 30),
-            title: Text('كلمة مرور خاصة بالبرنامج'),
-            subtitle: Text('تكتبها في كل مرة تفتح فيها البرنامج'),
-          ),
-        ),
+    builder: (BuildContext d) => AlertDialog(
+      icon: Icon(AppLock.deviceAuthIcon, size: 40),
+      title: Text('${tr('الدخول بـ')} ${AppLock.deviceAuthName}'),
+      content: Text('${tr('هل تريد إضافة زر')} «${AppLock.deviceAuthName}» ${tr('في شاشة الدخول؟ لن يُطلب إلا عند الضغط عليه، وتبقى كلمة المرور متاحة دائماً.')}'),
+      actions: <Widget>[
+        TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('ليس الآن')),
+        FilledButton(onPressed: () => Navigator.of(d).pop(true), child: const Text('تفعيل')),
       ],
     ),
   );
+  if (yes != true) return false;
+  return AppLock.authenticateDevice('تأكيد تفعيل قفل Private');
 }
 
 Future<void> enableAppLock(BuildContext context) async {
   final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-  String code;
-  final bool device = await AppLock.deviceSupported();
-  if (!context.mounted) return;
-  final bool? useDevice = device ? await _chooseDeviceLock(context) : false;
-  if (useDevice == null || !context.mounted) return;
-  if (useDevice) {
-    if (!await AppLock.authenticateDevice('تأكيد تفعيل قفل Private')) {
-      messenger.showSnackBar(const SnackBar(duration: Duration(seconds: 3), persist: false, content: Text('لم يتم التحقق، فلم يُفعَّل القفل')));
-      return;
-    }
-    code = await appLock.enableDevice();
-  } else {
-    final String? password = await askNewPassword(context);
-    if (password == null || !context.mounted) return;
-    code = await appLock.setPassword(password);
-  }
+  final String? password = await askNewPassword(context);
+  if (password == null || !context.mounted) return;
+  final bool bio = await AppLock.deviceSupported() && context.mounted && await _askBio(context);
+  final String code = await appLock.setPassword(password, bio: bio);
   if (!context.mounted) return;
   await showRecoveryCode(context, code);
   messenger.showSnackBar(const SnackBar(
@@ -815,7 +961,7 @@ Future<void> enableAppLock(BuildContext context) async {
 }
 
 /// يتحقق من صاحب البرنامج بطريقة القفل الحالية.
-Future<bool> _confirmOwner(BuildContext context, String title) => appLock.deviceMode
+Future<bool> _confirmOwner(BuildContext context, String title) => !appLock.hasPassword
     ? AppLock.authenticateDevice(title)
     : confirmCurrentPassword(context, title: title);
 
@@ -850,20 +996,44 @@ class LockSettingsGroup extends StatelessWidget {
               color: AppSwatches.at(0),
               title: 'قفل البرنامج',
               subtitle: on
-                  ? '${appLock.deviceMode ? AppLock.deviceAuthName : tr('كلمة مرور')} · ${tr('يُطلب عند الفتح وبعد 10 دقائق بلا استخدام')}'
-                  : '${tr('لا يفتح أحد البرنامج إلا بـ')} ${AppLock.deviceAuthName} ${tr('أو كلمة مرور')}',
+                  ? '${appLock.hasPassword ? tr('كلمة مرور') : AppLock.deviceAuthName}${appLock.hasPassword && appLock.bioEnabled ? ' + ${AppLock.deviceAuthName}' : ''} · ${tr('يُطلب عند الفتح وبعد 10 دقائق بلا استخدام')}'
+                  : 'لا يفتح أحد البرنامج إلا بكلمة المرور',
               trailing: Switch(
                 value: on,
                 onChanged: (bool v) => v ? enableAppLock(context) : disableAppLock(context),
               ),
               onTap: () => on ? disableAppLock(context) : enableAppLock(context),
             ),
+            if (on && appLock.hasPassword)
+              FutureBuilder<bool>(
+                future: AppLock.deviceSupported(),
+                builder: (BuildContext context, AsyncSnapshot<bool> s) => s.data != true
+                    ? const SizedBox.shrink()
+                    : _SettingsTile(
+                        icon: AppLock.deviceAuthIcon,
+                        color: AppSwatches.at(14),
+                        title: '${tr('الدخول بـ')} ${AppLock.deviceAuthName}',
+                        subtitle: 'زر في شاشة الدخول، لا يُطلب إلا عند الضغط عليه',
+                        trailing: Switch(
+                          value: appLock.bioEnabled,
+                          onChanged: (bool v) async {
+                            if (v && !await AppLock.authenticateDevice('تأكيد تفعيل قفل Private')) return;
+                            await appLock.setBio(v);
+                          },
+                        ),
+                        onTap: () async {
+                          final bool v = !appLock.bioEnabled;
+                          if (v && !await AppLock.authenticateDevice('تأكيد تفعيل قفل Private')) return;
+                          await appLock.setBio(v);
+                        },
+                      ),
+              ),
             if (on) ...<Widget>[
               _SettingsTile(
                 icon: Icons.password_rounded,
                 color: AppSwatches.at(5),
-                title: 'تغيير طريقة القفل',
-                subtitle: 'أو كلمة المرور، ويُصدر رمز استرداد جديد',
+                title: appLock.hasPassword ? 'تغيير كلمة المرور' : 'تعيين كلمة مرور',
+                subtitle: 'ويُصدر رمز استرداد جديد',
                 onTap: () => changeAppLockPassword(context),
               ),
               _SettingsTile(

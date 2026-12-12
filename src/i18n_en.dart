@@ -768,6 +768,22 @@ const Map<String, String> _kEnPlain = <String, String>{
   'ارتفاع الصف': 'Row height',
   'مُسح محتوى الخلايا المحددة': 'Selected cells cleared',
   'اضغط الخلية الأولى ثم الأخيرة لتحديد كل ما بينهما. أغلق «وضع التحديد» للعودة إلى الكتابة.': 'Tap the first cell, then the last, to select everything between. Turn off “Select mode” to type again.',
+  'بصمة الوجه': 'Face ID',
+  'البصمة': 'Fingerprint',
+  'مرحبًا بك في': 'Welcome to',
+  'أدخل كلمة المرور للمتابعة': 'Enter your password to continue',
+  'افتح البرنامج بـ': 'Unlock with',
+  'محاولات خاطئة كثيرة. انتظر': 'Too many wrong attempts. Wait',
+  'ثانية': 'seconds',
+  'الدخول بـ': 'Sign in with',
+  'هل تريد إضافة زر': 'Add a',
+  'في شاشة الدخول؟ لن يُطلب إلا عند الضغط عليه، وتبقى كلمة المرور متاحة دائماً.': 'button to the sign-in screen? It\'s only used when you tap it, and your password always works too.',
+  'ليس الآن': 'Not now',
+  'تفعيل': 'Turn on',
+  'زر في شاشة الدخول، لا يُطلب إلا عند الضغط عليه': 'A sign-in button, used only when you tap it',
+  'تعيين كلمة مرور': 'Set a password',
+  'أفلت الملفات هنا لإضافتها': 'Drop files here to add them',
+  'اضغط «جديد» أو اسحب ملفات من مجلدات ويندوز وأفلتها هنا.': 'Click “New” or drag files from Windows folders and drop them here.',
 };
 
 const List<List<String>> _kEnPatterns = <List<String>>[
