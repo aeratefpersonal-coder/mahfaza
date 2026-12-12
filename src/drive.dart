@@ -760,15 +760,14 @@ class _DrivePageState extends State<DrivePage> {
         if (!_isPhone) {
           // سحب ملفات من مجلدات ويندوز وإفلاتها هنا يضيفها للمجلد المفتوح.
           main = DropTarget(
-            acceptedKinds: const <DropItemKind>{DropItemKind.file},
-            onEnter: (_) => setState(() => _dropHover = true),
-            onLeave: () => setState(() => _dropHover = false),
-            onDrop: (DropDoneDetails details) async {
+            onDragEntered: (_) => setState(() => _dropHover = true),
+            onDragExited: (_) => setState(() => _dropHover = false),
+            onDragDone: (DropDoneDetails details) async {
               setState(() => _dropHover = false);
               final String? target = _view == _DriveView.myDrive && _query.isEmpty ? _folderId : null;
               int n = 0;
-              for (final DropFileItem item in details.items.whereType<DropFileItem>()) {
-                if (await store.addBytes(item.name, await item.file.readAsBytes(), target)) n++;
+              for (final file in details.files) {
+                if (await store.addBytes(file.name, await file.readAsBytes(), target)) n++;
               }
               if (n > 0 && mounted) {
                 ScaffoldMessenger.of(this.context).showSnackBar(SnackBar(
