@@ -343,7 +343,8 @@ class _LockGateState extends State<LockGate> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: appLock,
+      // اللغة أيضاً: زر English/عربي في شاشة الدخول يعيد بناءها باللغة الجديدة فوراً.
+      listenable: Listenable.merge(<Listenable>[appLock, appLanguage]),
       builder: (BuildContext context, Widget? child) {
         final bool locked = appLock.locked;
         return Listener(
@@ -366,6 +367,7 @@ class _LockGateState extends State<LockGate> {
               if (locked)
                 HeroControllerScope.none(
                   child: Navigator(
+                    key: ValueKey<String>('lock-${appLanguage.code}'),
                     onGenerateRoute: (RouteSettings settings) =>
                         PageRouteBuilder<void>(pageBuilder: (_, __, ___) => const LockScreen()),
                   ),
@@ -687,7 +689,7 @@ class _LockScreenState extends State<LockScreen> {
                       children: <Widget>[
                         const m.Text('Private',
                             style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: 0.5)),
-                        m.Text(isEnglish ? 'حساباتي' : 'PRIVATE',
+                        m.Text(isEnglish ? 'PERSONAL & BUSINESS' : 'حساباتي',
                             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.gold.withValues(alpha: 0.9), letterSpacing: 2)),
                       ],
                     ),
@@ -711,6 +713,39 @@ class _LockScreenState extends State<LockScreen> {
       child: Stack(
         children: <Widget>[
           Positioned(top: 0, left: 0, right: 0, child: header),
+          // علامة مائية يختارها المستخدم من الإعدادات ← خلفيات الأقسام.
+          if (appBackgrounds.of(AppBackgrounds.lockMark).hasImage)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: size.height * 0.36,
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: (appBackgrounds.of(AppBackgrounds.lockMark).visibility * 0.6).clamp(0.05, 0.6),
+                  child: ShaderMask(
+                    // تتلاشى الصورة من أعلاها حتى لا تزاحم بطاقة الدخول
+                    shaderCallback: (Rect r) => const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: <Color>[Colors.transparent, Colors.white, Colors.white],
+                      stops: <double>[0, 0.35, 1],
+                    ).createShader(r),
+                    blendMode: BlendMode.dstIn,
+                    child: Image(
+                      image: ResizeImage(
+                        FileImage(io.File(appBackgrounds.of(AppBackgrounds.lockMark).path!)),
+                        width: 1400,
+                        policy: ResizeImagePolicy.fit,
+                      ),
+                      fit: BoxFit.contain,
+                      alignment: Alignment.bottomCenter,
+                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Positioned.fill(
             child: SafeArea(
               child: SingleChildScrollView(

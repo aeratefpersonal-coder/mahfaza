@@ -44,7 +44,10 @@ class AppBackgrounds extends ChangeNotifier {
   /// مفتاح الشريط الجانبي بجانب مفاتيح الأقسام (اسم كل قسم).
   static const String sidebar = 'sidebar';
 
-  static List<String> get slots => <String>[...DeskSection.values.map((DeskSection s) => s.name), sidebar];
+  /// صورة يختارها المستخدم من جهازه تظهر كعلامة مائية أسفل شاشة الدخول.
+  static const String lockMark = 'lockmark';
+
+  static List<String> get slots => <String>[...DeskSection.values.map((DeskSection s) => s.name), sidebar, lockMark];
 
   final Map<String, SectionBackground> _items = <String, SectionBackground>{};
 
@@ -207,6 +210,7 @@ const Map<String, String> _slotNames = <String, String>{
   'drive': 'بيانات',
   'settings': 'الإعدادات',
   AppBackgrounds.sidebar: 'الشريط الجانبي',
+  AppBackgrounds.lockMark: 'شاشة الدخول (علامة مائية)',
 };
 
 /// نافذة التحكم في خلفية قسم: اختيار صورة، وضوحها، تمويهها، حذفها، أو تعميمها.
@@ -287,7 +291,7 @@ Future<void> showBackgroundEditor(BuildContext context, String section) {
                         icon: const Icon(Icons.hide_image_outlined),
                         label: const Text('إزالة الصورة'),
                       ),
-                    if (bg.hasImage && section != AppBackgrounds.sidebar)
+                    if (bg.hasImage && section != AppBackgrounds.sidebar && section != AppBackgrounds.lockMark)
                       TextButton.icon(
                         onPressed: () async {
                           await appBackgrounds.applyToAll(section);
@@ -317,6 +321,7 @@ Future<void> showBackgroundEditor(BuildContext context, String section) {
                   ),
                   Text('القيمة الأقل تجعل الكلام أوضح، والأعلى تُظهر الصورة أكثر.',
                       style: TextStyle(fontSize: 12.5, color: palette.textMuted)),
+                  if (section != AppBackgrounds.lockMark) ...<Widget>[
                   const SizedBox(height: 12),
                   Text('التمويه', style: TextStyle(fontWeight: FontWeight.w600, color: palette.textPrimary)),
                   Slider(
@@ -325,6 +330,7 @@ Future<void> showBackgroundEditor(BuildContext context, String section) {
                     divisions: 20,
                     onChanged: (double v) => appBackgrounds.update(section, bg.copyWith(blur: v)),
                   ),
+                  ],
                 ],
               ],
             ),
@@ -363,6 +369,13 @@ class BackgroundSettingsGroup extends StatelessWidget {
             title: 'الشريط الجانبي',
             value: appBackgrounds.of(AppBackgrounds.sidebar).hasImage ? 'صورة' : 'بدون',
             onTap: () => showBackgroundEditor(context, AppBackgrounds.sidebar),
+          ),
+          _SettingsTile(
+            icon: Icons.branding_watermark_outlined,
+            color: AppSwatches.at(3),
+            title: 'علامة مائية لشاشة الدخول',
+            value: appBackgrounds.of(AppBackgrounds.lockMark).hasImage ? 'صورة' : 'بدون',
+            onTap: () => showBackgroundEditor(context, AppBackgrounds.lockMark),
           ),
         ],
       ),

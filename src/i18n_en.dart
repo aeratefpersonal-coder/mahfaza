@@ -784,6 +784,8 @@ const Map<String, String> _kEnPlain = <String, String>{
   'تعيين كلمة مرور': 'Set a password',
   'أفلت الملفات هنا لإضافتها': 'Drop files here to add them',
   'اضغط «جديد» أو اسحب ملفات من مجلدات ويندوز وأفلتها هنا.': 'Click “New” or drag files from Windows folders and drop them here.',
+  'شاشة الدخول (علامة مائية)': 'Sign-in screen (watermark)',
+  'علامة مائية لشاشة الدخول': 'Sign-in screen watermark',
 };
 
 const List<List<String>> _kEnPatterns = <List<String>>[
