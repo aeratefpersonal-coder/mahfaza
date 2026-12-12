@@ -396,9 +396,18 @@ class _LockScreenState extends State<LockScreen> {
   String? _error;
   Timer? _ticker;
 
+  int _bioFails = 0;
+
   Future<void> _device() async {
     final bool ok = await appLock.unlockWithDevice();
-    if (!ok && mounted) setState(() => _error = 'لم يتم التحقق. حاول مرة أخرى');
+    if (ok || !mounted) return;
+    setState(() {
+      _bioFails++;
+      _error = _bioFails >= 3 && appLock.hasPassword
+          ? tr('تعذر التحقق بالبصمة 3 مرات. اكتب كلمة المرور')
+          : tr('لم يتم التحقق. حاول مرة أخرى');
+    });
+    if (_bioFails >= 3 && appLock.hasPassword) _focus.requestFocus();
   }
 
   @override
@@ -450,14 +459,20 @@ class _LockScreenState extends State<LockScreen> {
                 busy = true;
                 error = null;
               });
-              final bool done = await appLock.recover(code.text);
+              // الخانة تقبل كلمة المرور نفسها أو رمز الاسترداد.
+              bool done = false;
+              if (appLock.hasPassword && await appLock.unlock(code.text)) {
+                if (dialogContext.mounted) Navigator.of(dialogContext).pop(false);
+                return;
+              }
+              done = await appLock.recover(code.text);
               if (!dialogContext.mounted) return;
               if (done) {
                 Navigator.of(dialogContext).pop(true);
               } else {
                 setLocal(() {
                   busy = false;
-                  error = 'رمز الاسترداد غير صحيح';
+                  error = appLock.hasPassword ? 'كلمة المرور أو رمز الاسترداد غير صحيح' : 'رمز الاسترداد غير صحيح';
                 });
               }
             }
@@ -470,14 +485,24 @@ class _LockScreenState extends State<LockScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    const Text('أدخل رمز الاسترداد الذي ظهر لك عند تفعيل القفل. سيُلغى القفل، ويمكنك بعدها وضع كلمة مرور جديدة من الإعدادات.'),
+                    Text(appLock.hasPassword
+                        ? 'اكتب كلمة المرور لفتح البرنامج. وإن نسيتها، اكتب رمز الاسترداد الذي ظهر لك عند تفعيل القفل (سيُلغى القفل، وتضع كلمة مرور جديدة من الإعدادات).'
+                        : 'أدخل رمز الاسترداد الذي ظهر لك عند تفعيل القفل. سيُلغى القفل، ويمكنك بعدها وضع كلمة مرور جديدة من الإعدادات.'),
                     const SizedBox(height: 14),
                     TextField(
                       controller: code,
                       autofocus: true,
-                      textCapitalization: TextCapitalization.characters,
+                      obscureText: appLock.hasPassword,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      keyboardType: TextInputType.visiblePassword,
+                      textCapitalization: appLock.hasPassword ? TextCapitalization.none : TextCapitalization.characters,
                       textDirection: TextDirection.ltr,
-                      decoration: InputDecoration(labelText: 'رمز الاسترداد', hintText: 'XXXX-XXXX-XXXX', errorText: error),
+                      decoration: InputDecoration(
+                        labelText: appLock.hasPassword ? 'كلمة المرور أو رمز الاسترداد' : 'رمز الاسترداد',
+                        hintText: appLock.hasPassword ? null : 'XXXX-XXXX-XXXX',
+                        errorText: error,
+                      ),
                       onSubmitted: (_) => go(),
                     ),
                   ],
