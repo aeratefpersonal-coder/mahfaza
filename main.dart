@@ -18,6 +18,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:crypto/crypto.dart' show Hmac, sha256;
+import 'package:desktop_drop/desktop_drop.dart' show DropDoneDetails, DropTarget;
 import 'package:file_picker/file_picker.dart' show FilePicker, FileType, PlatformFile;
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart' show OpenFilex, OpenResult, ResultType;

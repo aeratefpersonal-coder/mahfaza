@@ -232,6 +232,23 @@ class DriveStore extends JsonSectionStore {
     return added;
   }
 
+  /// يضيف ملفاً من محتواه مباشرة (السحب والإفلات من مجلدات ويندوز).
+  Future<bool> addBytes(String name, List<int> bytes, String? parentId) async {
+    try {
+      final int dot = name.lastIndexOf('.');
+      final String ext = dot > 0 ? name.substring(dot + 1).toLowerCase() : '';
+      final DriveItem item = DriveItem(name: name, parentId: parentId, ext: ext, size: bytes.length);
+      await (await localFile(item)).writeAsBytes(bytes, flush: true);
+      _items.add(item);
+      changed();
+      unawaited(pumpTransfers());
+      return true;
+    } catch (e) {
+      debugPrint('Hesabati: failed to add dropped file $name: $e');
+      return false;
+    }
+  }
+
   void rename(DriveItem item, String name) {
     item
       ..name = name.trim()
@@ -488,6 +505,7 @@ class _DrivePageState extends State<DrivePage> {
   bool _asc = true;
   final TextEditingController _search = TextEditingController();
   String _query = '';
+  bool _dropHover = false;
 
   @override
   void initState() {
@@ -662,7 +680,9 @@ class _DrivePageState extends State<DrivePage> {
                   title: _query.isNotEmpty ? 'لا توجد نتائج' : (_view == _DriveView.starred ? 'لا توجد عناصر مميّزة' : 'لا توجد ملفات هنا'),
                   message: _query.isNotEmpty
                       ? 'جرّب كلمة أخرى'
-                      : 'اضغط «جديد» لإنشاء مجلد أو رفع صور وملفات Word وExcel وPDF وغيرها.',
+                      : _isPhone
+                          ? 'اضغط «جديد» لإنشاء مجلد أو رفع صور وملفات Word وExcel وPDF وغيرها.'
+                          : 'اضغط «جديد» أو اسحب ملفات من مجلدات ويندوز وأفلتها هنا.',
                   actions: _view == _DriveView.myDrive && _query.isEmpty ? <Widget>[newButton] : const <Widget>[],
                 ),
               )
@@ -730,13 +750,63 @@ class _DrivePageState extends State<DrivePage> {
           ),
         );
 
-        final Widget main = Column(
+        Widget main = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Padding(padding: EdgeInsets.fromLTRB(wide ? 28 : 12, 0, wide ? 16 : 4, 0), child: toolbar),
             Expanded(child: body),
           ],
         );
+        if (!_isPhone) {
+          // سحب ملفات من مجلدات ويندوز وإفلاتها هنا يضيفها للمجلد المفتوح.
+          main = DropTarget(
+            onDragEntered: (_) => setState(() => _dropHover = true),
+            onDragExited: (_) => setState(() => _dropHover = false),
+            onDragDone: (DropDoneDetails details) async {
+              setState(() => _dropHover = false);
+              final String? target = _view == _DriveView.myDrive && _query.isEmpty ? _folderId : null;
+              int n = 0;
+              for (final file in details.files) {
+                if (await store.addBytes(file.name, await file.readAsBytes(), target)) n++;
+              }
+              if (n > 0 && mounted) {
+                ScaffoldMessenger.of(this.context).showSnackBar(SnackBar(
+                  duration: const Duration(seconds: 2),
+                  persist: false,
+                  content: Text(n == 1 ? tr('أُضيف ملف واحد') : '${tr('أُضيفت الملفات')}: $n'),
+                ));
+              }
+            },
+            child: Stack(
+              children: <Widget>[
+                Positioned.fill(child: main),
+                if (_dropHover)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Container(
+                        margin: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: fade(context.brand, 0.10),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: context.brand, width: 2),
+                        ),
+                        alignment: Alignment.center,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Icon(Icons.file_download_rounded, size: 56, color: context.brand),
+                            const SizedBox(height: 8),
+                            Text('أفلت الملفات هنا لإضافتها',
+                                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: context.brand)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        }
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
